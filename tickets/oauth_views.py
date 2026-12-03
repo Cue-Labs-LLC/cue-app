@@ -15,6 +15,7 @@ from urllib.parse import urlencode
 
 from django.conf import settings
 from django.contrib.auth.decorators import login_required
+from django.core.exceptions import PermissionDenied
 from django.http import JsonResponse
 from django.shortcuts import redirect, render
 from django.utils import timezone
@@ -22,7 +23,7 @@ from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_http_methods
 
 from .models import OAuthAccessToken, OAuthAuthorizationCode, OAuthClient
-from .utils import get_organization
+from .utils import get_organization, is_ads_analyst
 
 logger = logging.getLogger(__name__)
 
@@ -150,6 +151,9 @@ def oauth_authorize(request):
     org = get_organization(request)
     if org is None:
         return redirect('tickets:login')
+    # A token from here reads the whole org's customers and revenue.
+    if is_ads_analyst(request):
+        raise PermissionDenied
 
     if request.method == 'GET':
         return render(request, 'tickets/oauth_consent.html', {

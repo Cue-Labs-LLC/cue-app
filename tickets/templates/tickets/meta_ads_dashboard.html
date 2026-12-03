@@ -86,8 +86,12 @@
     <div class="card-body">
         <div class="empty-state">
             <i class="bi bi-meta"></i>
+            {% if is_ads_analyst %}
+            <p>Meta Ads isn't connected yet. Ask an admin to connect it.</p>
+            {% else %}
             <p>Connect your Meta ad account to see campaign and creative performance.</p>
             <a href="{% url 'tickets:meta_ads_settings' %}" class="btn btn-primary">Connect Meta Ads</a>
+            {% endif %}
         </div>
     </div>
 </div>
@@ -142,7 +146,9 @@
 {% elif error %}
 <div class="alert alert-danger d-flex justify-content-between align-items-center gap-3">
     <div><i class="bi bi-exclamation-triangle me-2"></i>Couldn't load data from Meta: {{ error }}</div>
+    {% if not is_ads_analyst %}
     <a href="{% url 'tickets:meta_ads_settings' %}" class="btn btn-sm btn-outline-danger flex-shrink-0">Check connection</a>
+    {% endif %}
 </div>
 {% elif not data.campaigns %}
 <div class="card">
@@ -164,9 +170,14 @@
 <div class="row g-3 mb-4">
     <div class="col-6 col-lg-3">
         <div class="stat-card stat-card--accent">
+            {% if show_spend %}
             <div class="stat-label">Spend</div>
             <div class="stat-value">{{ cur }}{{ t.spend|currency }}</div>
             <div class="text-muted small mt-1">{{ t.impressions|intcomma }} impressions</div>
+            {% else %}
+            <div class="stat-label">Impressions</div>
+            <div class="stat-value">{{ t.impressions|intcomma }}</div>
+            {% endif %}
         </div>
     </div>
     <div class="col-6 col-lg-3">
@@ -209,7 +220,7 @@
                 <thead>
                     <tr>
                         <th>Campaign</th>
-                        <th class="text-end">Spend</th>
+                        {% if show_spend %}<th class="text-end">Spend</th>{% endif %}
                         <th class="text-end">Impressions</th>
                         <th class="text-end">Link clicks</th>
                         <th class="text-end">CTR</th>
@@ -226,7 +237,7 @@
                             {{ c.name }}
                             {% if c.status %}<span class="badge ads-status ms-1 {% if c.status == 'ACTIVE' %}bg-success-subtle text-success-emphasis{% else %}bg-secondary-subtle text-secondary-emphasis{% endif %}">{{ c.status|lower }}</span>{% endif %}
                         </td>
-                        <td class="text-end">{{ cur }}{{ c.spend|currency }}</td>
+                        {% if show_spend %}<td class="text-end">{{ cur }}{{ c.spend|currency }}</td>{% endif %}
                         <td class="text-end">{{ c.impressions|intcomma }}</td>
                         <td class="text-end">{{ c.link_clicks|intcomma }}</td>
                         <td class="text-end">{% if c.ctr is None %}&mdash;{% else %}{{ c.ctr }}%{% endif %}</td>
@@ -236,7 +247,7 @@
                         <td class="text-end">{% if c.roas is None %}&mdash;{% else %}{{ c.roas }}x{% endif %}</td>
                     </tr>
                     {% endfor %}
-                    <tr class="d-none" id="campaignsEmpty"><td colspan="9" class="text-center text-muted py-4">No active campaigns spent in this period.</td></tr>
+                    <tr class="d-none" id="campaignsEmpty"><td colspan="{% if show_spend %}9{% else %}8{% endif %}" class="text-center text-muted py-4">No active campaigns spent in this period.</td></tr>
                 </tbody>
             </table>
         </div>
@@ -311,7 +322,11 @@
                         <div class="creative-campaign">{% if a.ad_count > 1 %}Used in {{ a.ad_count }} ads{% else %}{{ a.campaign_name }}{% if a.adset_name %} &rsaquo; {{ a.adset_name }}{% endif %}{% endif %}</div>
                     </div>
                     <dl class="creative-metrics mb-0">
+                        {% if show_spend %}
                         <div><dt>Spend</dt><dd>{{ cur }}{{ a.spend|currency }}</dd></div>
+                        {% else %}
+                        <div><dt>Impressions</dt><dd>{{ a.impressions|intcomma }}</dd></div>
+                        {% endif %}
                         {% if active_sort == 'cost_per_purchase' %}
                         <div><dt>Cost / purch.</dt><dd>{% if a.cost_per_purchase is None %}&mdash;{% else %}{{ cur }}{{ a.cost_per_purchase|currency }}{% endif %}</dd></div>
                         {% else %}
@@ -362,7 +377,7 @@
         <div>
             <div class="cd-section-label">Performance &middot; {{ active_range_label }}</div>
             <dl class="cd-metrics">
-                <div><dt>Spend</dt><dd>{{ cur }}{{ a.spend|currency }}</dd></div>
+                {% if show_spend %}<div><dt>Spend</dt><dd>{{ cur }}{{ a.spend|currency }}</dd></div>{% endif %}
                 <div><dt>Purchases</dt><dd>{% if a.purchases is None %}&mdash;{% else %}{{ a.purchases|intcomma }}{% endif %}</dd></div>
                 <div><dt>ROAS</dt><dd>{% if a.roas is None %}&mdash;{% else %}{{ a.roas }}x{% endif %}</dd></div>
                 <div><dt>Purchase value</dt><dd>{% if a.purchase_value is None %}&mdash;{% else %}{{ cur }}{{ a.purchase_value|currency }}{% endif %}</dd></div>
@@ -387,7 +402,7 @@
                 <div class="cd-member">
                     <div class="cd-member-name">{{ m.name }}</div>
                     <div class="cd-member-path">{{ m.campaign_name }}{% if m.adset_name %} &rsaquo; {{ m.adset_name }}{% endif %}</div>
-                    <div class="cd-member-stats">{{ cur }}{{ m.spend|currency }} spend &middot; {% if m.purchases is None %}&mdash;{% else %}{{ m.purchases|intcomma }}{% endif %} purchases &middot; {% if m.roas is None %}&mdash;{% else %}{{ m.roas }}x{% endif %} ROAS</div>
+                    <div class="cd-member-stats">{% if show_spend %}{{ cur }}{{ m.spend|currency }} spend &middot; {% endif %}{% if m.purchases is None %}&mdash;{% else %}{{ m.purchases|intcomma }}{% endif %} purchases &middot; {% if m.roas is None %}&mdash;{% else %}{{ m.roas }}x{% endif %} ROAS</div>
                 </div>
                 {% endfor %}
             </div>

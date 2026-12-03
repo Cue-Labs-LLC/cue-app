@@ -5,6 +5,7 @@ import io
 import logging
 from functools import wraps
 
+from django.core.exceptions import PermissionDenied
 from django.db import IntegrityError, transaction
 from django.shortcuts import redirect
 
@@ -148,6 +149,44 @@ def clear_org_cache(request):
     request.session.pop('_org_id', None)
     request._cached_org = None
     request._cached_org_set = False
+    request._ads_analyst_by_org = {}
+
+
+def get_org_role(user, org):
+    """Return ``user``'s role in ``org``, or None.
+
+    The membership row wins. The legacy ``profile.org_role`` only counts when the
+    profile belongs to that same org.
+    """
+    from .models import OrganizationMembership, UserProfile
+
+    if org is None:
+        return None
+    membership = OrganizationMembership.objects.filter(user=user, organization=org).first()
+    if membership is not None:
+        return membership.org_role
+    profile = UserProfile.objects.filter(user=user, organization=org).first()
+    return profile.org_role if profile else None
+
+
+def is_ads_analyst(request):
+    """True when the user's role in the active org is Ads Analyst (Meta Ads page only).
+
+    Cached per request and per org, so it costs at most one lookup.
+    """
+    if not request.user.is_authenticated or request.user.is_superuser:
+        return False
+    org = get_organization(request)
+    if org is None:
+        return False
+    from .models import UserProfile
+
+    cached = getattr(request, '_ads_analyst_by_org', None)
+    if cached is None:
+        cached = request._ads_analyst_by_org = {}
+    if org.pk not in cached:
+        cached[org.pk] = get_org_role(request.user, org) == UserProfile.OrgRole.ADS_ANALYST
+    return cached[org.pk]
 
 
 def require_org(view_func):
@@ -155,6 +194,9 @@ def require_org(view_func):
     Decorator that requires the user to have an organization.
     Redirects to org_required page if profile.organization is None.
     Superusers bypass (they can have no org and still access admin).
+
+    Also keeps Ads Analysts out of every org page except views decorated with
+    @require_ads_access, so new pages are closed to them by default.
     """
     @wraps(view_func)
     def _wrapped(request, *args, **kwargs):
@@ -164,7 +206,14 @@ def require_org(view_func):
         org = get_organization(request)
         if org is None and not request.user.is_superuser:
             return redirect('tickets:org_required')
+        if not getattr(view_func, 'ads_analyst_allowed', False) and is_ads_analyst(request):
+            match = request.resolver_match
+            if match is not None and match.view_name == 'tickets:home':
+                # Login and org switching land on home; send them to their one page.
+                return redirect('tickets:meta_ads_dashboard')
+            raise PermissionDenied
         return view_func(request, *args, **kwargs)
+    _wrapped.org_required = True
     return _wrapped
 
 
@@ -245,6 +294,16 @@ def require_admin(view_func):
 def require_owner(view_func):
     """Require org_role of Owner (or superuser)."""
     return _org_role_required(lambda p: p.is_org_owner)(view_func)
+
+
+def require_ads_access(view_func):
+    """Require org_role of Ads Analyst, Admin, or Owner (or superuser).
+
+    Stack below @require_org, which reads the ``ads_analyst_allowed`` mark.
+    """
+    wrapped = _org_role_required(lambda p: p.can_view_ads)(view_func)
+    wrapped.ads_analyst_allowed = True
+    return wrapped
 
 
 def org_admin_users(organization):

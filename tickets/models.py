@@ -774,6 +774,7 @@ class UserProfile(models.Model):
         ADMIN    = 'admin',    'Admin'
         HOST     = 'host',     'Host'
         DOORMAN  = 'doorman',  'Doorman'
+        ADS_ANALYST = 'ads_analyst', 'Ads Analyst'
 
     user = models.OneToOneField(
         'auth.User',
@@ -872,6 +873,10 @@ class UserProfile(models.Model):
     @property
     def is_org_host(self):
         return self.org_role in (self.OrgRole.OWNER, self.OrgRole.ADMIN, self.OrgRole.HOST)
+
+    @property
+    def can_view_ads(self):
+        return self.is_org_admin or self.org_role == self.OrgRole.ADS_ANALYST
 
 
 class OrganizationMembership(BaseModel):

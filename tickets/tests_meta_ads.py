@@ -1721,3 +1721,251 @@ class EventAdsInsightsTests(TestCase):
             self.assertContains(response, f'data-ads-metric="{metric}"')
         # purchases toggle is no longer rendered (results covers both).
         self.assertNotContains(response, 'data-ads-metric="purchases"')
+
+
+class AdsAnalystRoleTests(_MetaAdsDashboardFixtures, TestCase):
+    """The Ads Analyst org role opens the Meta Ads page and nothing else in the org."""
+
+    ALLOWED = {'meta_ads_dashboard', 'meta_ads_ad_preview'}
+
+    def setUp(self):
+        super().setUp()
+        self.owner = self.user
+        self.analyst = self._member('analyst', UserProfile.OrgRole.ADS_ANALYST)
+        self._login(self.analyst)
+
+    def _member(self, name, role, org=None):
+        org = org or self.org
+        user = User.objects.create_user(username=name, email=f'{name}@example.com', password='pass123')
+        UserProfile.objects.create(user=user, organization=org, org_role=role)
+        OrganizationMembership.objects.create(user=user, organization=org, org_role=role)
+        return user
+
+    def _login(self, user, org=None):
+        self.client.force_login(user)
+        session = self.client.session
+        session['_org_id'] = str((org or self.org).id)
+        session.save()
+
+    def _disconnect(self):
+        self.org.meta_ads_access_token = ''
+        self.org.meta_ads_account_id = ''
+        self.org.save()
+
+    @staticmethod
+    def _url_patterns():
+        from . import urls
+        return [p for p in urls.urlpatterns if p.name]
+
+    @patch('tickets.services.meta_ads_dashboard.MetaAdsClient')
+    def test_can_open_ads_page(self, mock_client_cls):
+        self._mock(mock_client_cls, self.ADS)
+        response = self.client.get(self.url, {'range': 'last_7d'})
+        self.assertEqual(response.status_code, 200)
+        self.assertIsNotNone(response.context['data'])
+
+    @patch('tickets.integrations.meta_ads.MetaAdsClient')
+    def test_can_preview_own_org_ads_only(self, mock_client_cls):
+        preview = mock_client_cls.return_value.get_ad_preview
+        preview.return_value = {'account_id': '123', 'src': 'https://example.com/p'}
+        url = reverse('tickets:meta_ads_ad_preview', args=[1])
+        self.assertEqual(self.client.get(url).json(), {'src': 'https://example.com/p'})
+
+        preview.return_value = {'account_id': '999', 'src': 'https://example.com/other'}
+        url = reverse('tickets:meta_ads_ad_preview', args=[2])
+        self.assertEqual(self.client.get(url).status_code, 404)
+
+    def test_dashboard_redirects_to_ads_page(self):
+        response = self.client.get(reverse('tickets:home'))
+        self.assertRedirects(response, self.url, fetch_redirect_response=False)
+
+    def test_every_other_org_page_is_blocked(self):
+        samples = {
+            'uuid': '00000000-0000-4000-8000-000000000000', 'int': 1, 'str': 'x', 'slug': 'x',
+        }
+        checked = 0
+        for pattern in self._url_patterns():
+            if not getattr(pattern.callback, 'org_required', False):
+                continue
+            if pattern.name in self.ALLOWED | {'home'}:
+                continue
+            kwargs = {
+                name: samples[type(conv).__name__.removesuffix('Converter').lower().replace('string', 'str')]
+                for name, conv in pattern.pattern.converters.items()
+            }
+            url = reverse(f'tickets:{pattern.name}', kwargs=kwargs)
+            with self.subTest(page=pattern.name):
+                statuses = {self.client.get(url).status_code, self.client.post(url).status_code}
+                self.assertIn(403, statuses)
+                self.assertLessEqual(statuses, {403, 405})
+            checked += 1
+        self.assertGreater(checked, 200)
+
+    def test_only_the_ads_views_carry_the_allowed_mark(self):
+        allowed = {p.name for p in self._url_patterns() if getattr(p.callback, 'ads_analyst_allowed', False)}
+        self.assertEqual(allowed, self.ALLOWED)
+
+    def test_views_reading_the_org_are_all_gated(self):
+        """A view that calls get_organization() must use @require_org (or be a known exception)."""
+        import inspect
+
+        from . import urls
+
+        ungated = set()
+        for pattern in urls.urlpatterns:
+            view = inspect.unwrap(pattern.callback)
+            # Looks at names used in code, so comments and docstrings don't count.
+            names = getattr(getattr(view, '__code__', None), 'co_names', ())
+            if 'get_organization' in names and not getattr(pattern.callback, 'org_required', False):
+                ungated.add(view.__name__)
+        # landing only redirects; oauth_authorize has its own Ads Analyst check.
+        self.assertEqual(ungated, {'landing', 'oauth_authorize'})
+
+    def test_oauth_authorize_is_blocked(self):
+        from .models import OAuthAuthorizationCode, OAuthClient
+        client = OAuthClient.objects.create(
+            client_id='cid', client_name='Test', redirect_uris=['https://example.com/cb'],
+        )
+        params = {
+            'client_id': client.client_id, 'redirect_uri': 'https://example.com/cb',
+            'response_type': 'code', 'code_challenge': 'x', 'code_challenge_method': 'S256',
+            'action': 'approve',
+        }
+        url = reverse('tickets:oauth_authorize')
+        self.assertEqual(self.client.get(url, params).status_code, 403)
+        self.assertEqual(self.client.post(url, params).status_code, 403)
+        self.assertFalse(OAuthAuthorizationCode.objects.exists())
+        self._login(self.owner)
+        self.assertEqual(self.client.get(url, params).status_code, 200)
+
+    def test_mobile_api_is_blocked(self):
+        from rest_framework.authtoken.models import Token
+
+        def status(user, name, method='get'):
+            token, _ = Token.objects.get_or_create(user=user)
+            call = getattr(self.client, method)
+            return call(reverse(name), HTTP_AUTHORIZATION=f'Token {token.key}').status_code
+
+        for name, method in (
+            ('api_organizer_events', 'get'),
+            ('api_organizer_checkin', 'post'),
+            ('api_organizer_sell', 'post'),
+            ('api_organizer_receipt', 'post'),
+            ('api_stripe_connection_token', 'post'),
+            ('api_stripe_terminal_pi', 'post'),
+            ('api_stripe_connect_onboarding_url', 'get'),
+        ):
+            with self.subTest(endpoint=name):
+                self.assertEqual(status(self.analyst, name, method), 403)
+        self.assertEqual(status(self.owner, 'api_organizer_events'), 200)
+
+    def test_role_applies_per_org(self):
+        other = Organization.objects.create(name='Other', slug='other-org')
+        OrganizationMembership.objects.create(
+            user=self.analyst, organization=other, org_role=UserProfile.OrgRole.ADMIN,
+        )
+        customers = reverse('tickets:customer_list')
+        self.client.post(reverse('tickets:org_switch'), {'org_id': str(other.id)})
+        self.assertEqual(self.client.get(customers).status_code, 200)
+        self.client.post(reverse('tickets:org_switch'), {'org_id': str(self.org.id)})
+        self.assertEqual(self.client.get(customers).status_code, 403)
+
+    def test_legacy_profile_role_without_membership_is_blocked(self):
+        OrganizationMembership.objects.filter(user=self.analyst).delete()
+        self._login(self.analyst)
+        session = self.client.session
+        session.pop('_org_id')
+        session.save()
+        self.assertEqual(self.client.get(reverse('tickets:customer_list')).status_code, 403)
+
+    def test_role_change_applies_on_next_request(self):
+        membership = OrganizationMembership.objects.get(user=self.analyst)
+        membership.org_role = UserProfile.OrgRole.HOST
+        membership.save()
+        self.assertEqual(self.client.get(reverse('tickets:customer_list')).status_code, 200)
+        self.assertEqual(self.client.get(self.url).status_code, 403)
+
+    @patch('tickets.tasks.send_org_invite_email_task.delay')
+    def test_invite_and_accept(self, _mock_delay):
+        from .models import OrganizationInvitation
+        self._login(self.owner)
+        self.client.post(reverse('tickets:member_invite'), {
+            'invite_method': 'email', 'email': 'buyer@example.com', 'org_role': 'ads_analyst',
+        })
+        invitation = OrganizationInvitation.objects.get(email='buyer@example.com')
+        buyer = User.objects.create_user(username='buyer', email='buyer@example.com', password='pass123')
+        self.client.force_login(buyer)
+        response = self.client.get(reverse('tickets:invite_accept', args=[invitation.token]))
+        self.assertRedirects(response, reverse('tickets:home'), fetch_redirect_response=False)
+        response = self.client.get(reverse('tickets:home'))
+        self.assertRedirects(response, self.url, fetch_redirect_response=False)
+        self.assertEqual(
+            OrganizationMembership.objects.get(user=buyer).org_role, UserProfile.OrgRole.ADS_ANALYST,
+        )
+
+    def test_other_roles_keep_their_access(self):
+        self._disconnect()
+        for role, ads_status, customers_status in (
+            ('admin', 200, 200), ('host', 403, 200), ('doorman', 403, 403),
+        ):
+            with self.subTest(role=role):
+                self._login(self._member(f'a-{role}', role))
+                self.assertEqual(self.client.get(self.url).status_code, ads_status)
+                self.assertEqual(self.client.get(reverse('tickets:customer_list')).status_code, customers_status)
+                self.assertEqual(self.client.get(reverse('tickets:event_list')).status_code, 200)
+                self.assertEqual(self.client.get(reverse('tickets:home')).status_code, 200)
+        self._login(self.owner)
+        self.assertEqual(self.client.get(self.url).status_code, 200)
+
+    def test_page_hides_links_the_analyst_cannot_use(self):
+        self._disconnect()
+        hidden = [
+            reverse(f'tickets:{name}') for name in (
+                'home', 'event_list', 'customer_list', 'analytics_overview', 'settings_overview',
+                'create_organization', 'meta_ads_settings', 'chat_stream',
+            )
+        ]
+        response = self.client.get(self.url)
+        self.assertContains(response, 'Ask an admin to connect it')
+        self.assertNotContains(response, 'id="chatPanel"')
+        for url in hidden:
+            self.assertNotContains(response, f'"{url}"')
+        self._login(self.owner)
+        response = self.client.get(self.url)
+        self.assertContains(response, 'id="chatPanel"')
+        self.assertContains(response, f'"{reverse("tickets:meta_ads_settings")}"')
+
+    @patch('tickets.services.meta_ads_dashboard.MetaAdsClient')
+    def test_connection_error_hides_settings_link(self, mock_client_cls):
+        mock_client_cls.return_value.get_account_insights.side_effect = MetaAdsAPIError('boom')
+        self.assertNotContains(self.client.get(self.url), reverse('tickets:meta_ads_settings'))
+
+    @patch('tickets.services.meta_ads_dashboard.MetaAdsClient')
+    def test_spend_amounts_hidden_from_analyst_only(self, mock_client_cls):
+        # Ads 2 and 5 share a creative, so the grouped-ads list renders too.
+        self._mock(mock_client_cls, self.ADS, keys={'2': 'video:9', '5': 'video:9'})
+        # Account/campaign total, single creative, group total, and group members.
+        amounts = ['1,000.00</div>', '500.00</dd>', '210.00</dd>', '150.00 spend', '60.00 spend']
+        params = {'range': 'last_7d', 'sort': 'purchases'}
+
+        self._login(self.owner)
+        html = self.client.get(self.url, params).content.decode()
+        self.assertIn('<dt>Spend</dt>', html)
+        self.assertIn('>Spend</th>', html)
+        for amount in amounts:
+            self.assertIn(amount, html)
+
+        self._login(self.analyst)
+        for sort in ('purchases', 'spend', 'cost_per_purchase'):
+            with self.subTest(sort=sort):
+                html = self.client.get(self.url, {**params, 'sort': sort}).content.decode()
+                self.assertIn('Top creatives', html)
+                self.assertNotIn('<dt>Spend</dt>', html)
+                self.assertNotIn('>Spend</th>', html)
+                self.assertNotIn('>Spend</div>', html)
+                self.assertNotIn('$1,000.00</td>', html)
+                for amount in ('500.00</dd>', '210.00</dd>', '150.00 spend', '60.00 spend'):
+                    self.assertNotIn('$' + amount, html)
+                # Performance numbers stay.
+                self.assertIn('ROAS', html)
+                self.assertIn('<dt>Impressions</dt>', html)
