@@ -46,6 +46,7 @@ from .models import (
     UserProfile,
 )
 from .utils import (
+    get_org_role,
     next_order_number,
     link_customer_to_buyer,
     extract_fee_from_display_cents,
@@ -60,11 +61,24 @@ logger = logging.getLogger(__name__)
 # ---------------------------------------------------------------------------
 
 def _get_org_from_user(user):
-    """For token-authenticated requests — bypass session cache, use UserProfile directly."""
+    """For token-authenticated requests — bypass session cache, use UserProfile directly.
+
+    Returns None for Ads Analysts, who have no mobile API access to the org.
+    """
     profile = getattr(user, 'profile', None)
     if profile is None:
         return None
-    return profile.organization
+    org = profile.organization
+    if _is_ads_analyst_of(user, org):
+        return None
+    return org
+
+
+def _is_ads_analyst_of(user, org):
+    return (
+        not user.is_superuser
+        and get_org_role(user, org) == UserProfile.OrgRole.ADS_ANALYST
+    )
 
 
 def _invalidate_event_list_cache(org):
@@ -1038,6 +1052,8 @@ def stripe_connect_onboarding_url(request):
     from django.urls import reverse
 
     org = _ensure_organization_for_user(request.user)
+    if _is_ads_analyst_of(request.user, org):
+        return Response({'error': 'Access denied'}, status=403)
 
     # Stripe's AccountLink validator requires http(s):// — custom URI schemes
     # (cueup://) fail with url_invalid. We hand Stripe HTTPS bridge URLs that

@@ -18,12 +18,14 @@ from django.utils import timezone as django_tz
 from ..services.meta_ads import exchange_for_long_lived_token
 from django.shortcuts import get_object_or_404
 from ..utils import get_organization
+from ..utils import is_ads_analyst
 from django.contrib.auth.decorators import login_required
 from django.contrib import messages
 from ..services.meta_ads import exchange_code_for_token as meta_exchange_code_for_token
 from django.shortcuts import redirect
 from django.shortcuts import render
 from ..utils import require_admin
+from ..utils import require_ads_access
 from django.views.decorators.http import require_http_methods
 from ..utils import require_org
 from django.urls import reverse
@@ -555,7 +557,7 @@ def _resolve_ads_date_range(request):
 
 @login_required
 @require_org
-@require_admin
+@require_ads_access
 @require_http_methods(["GET"])
 def meta_ads_dashboard(request):
     """Campaign and creative performance for the org's connected Meta ad account."""
@@ -627,6 +629,8 @@ def meta_ads_dashboard(request):
     return render(request, 'tickets/meta_ads_dashboard.html', {
         'connected': connected,
         'data': data,
+        # Ads Analysts see performance but not how much the org spent.
+        'show_spend': not is_ads_analyst(request),
         'error': error,
         'rate_limited': rate_limited,
         'today_iso': today.isoformat(),
@@ -660,7 +664,7 @@ def meta_ads_dashboard(request):
 
 @login_required
 @require_org
-@require_admin
+@require_ads_access
 @require_http_methods(["GET"])
 def meta_ads_ad_preview(request, ad_id):
     """JSON: Meta's preview-player URL for one ad, for in-dashboard video playback."""
