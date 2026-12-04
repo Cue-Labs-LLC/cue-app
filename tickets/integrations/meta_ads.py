@@ -585,6 +585,7 @@ def meta_ads_dashboard(request):
         # sends a hidden 0 that a checked box's 1 overrides).
         group={'1': True, '0': False}.get(request.GET.get('group'), DEFAULT_GROUP_CREATIVES),
         shown=request.GET.get('shown'),
+        campaign_id=request.GET.get('campaign'),
     )
     connected = bool(org.meta_ads_access_token and org.meta_ads_account_id)
 
@@ -615,6 +616,10 @@ def meta_ads_dashboard(request):
         creative_params['min_spend'] = calculator.min_spend
     if calculator.group != DEFAULT_GROUP_CREATIVES:
         creative_params['group'] = '1' if calculator.group else '0'
+    # What the picker's own links keep: everything except the current campaign.
+    all_campaigns_query = urlencode({**range_params, **creative_params})
+    if calculator.campaign_id:
+        creative_params['campaign'] = calculator.campaign_id
 
     # "Custom" opens on the last 30 days, ready to adjust (an open-ended custom
     # range would mean pulling ~3 years of Insights).
@@ -652,6 +657,8 @@ def meta_ads_dashboard(request):
         'min_spend_applied': calculator.min_spend,
         'group_creatives': calculator.group,
         'creative_params': creative_params,
+        'all_campaigns_query': all_campaigns_query,
+        'selected_campaign_id': calculator.campaign_id,
         'creative_query': urlencode(creative_params),
         # "Show more" adds a page of cards; it isn't carried by other links, so
         # changing range/sort/grouping starts back at the first page.
