@@ -25,6 +25,13 @@
 .creative-metrics dd { margin: 0; font-weight: 600; font-variant-numeric: tabular-nums; }
 
 .ads-range-menu { max-height: 70vh; overflow-y: auto; }
+.campaign-picker-btn { max-width: min(340px, 80vw); }
+.campaign-picker-label { overflow: hidden; text-overflow: ellipsis; }
+.campaign-menu { width: min(380px, 90vw); padding: 0; }
+.campaign-menu-search { padding: .5rem; border-bottom: 1px solid var(--border-light); }
+.campaign-menu-list { max-height: 50vh; overflow-y: auto; padding: .35rem 0; }
+.campaign-menu .dropdown-item { display: flex; align-items: center; justify-content: space-between; gap: .75rem; white-space: normal; }
+.campaign-menu-name { min-width: 0; overflow-wrap: anywhere; }
 .creative-controls .form-select { width: auto; }
 .creative-controls .input-group-text { font-size: .75rem; }
 .creative-controls .form-check-label { white-space: nowrap; }
@@ -76,7 +83,7 @@
     <div>
         <h1>Meta Ads</h1>
         <p class="page-header-subtitle mb-0">
-            {% if connected %}{{ org.meta_ads_account_name|default:org.meta_ads_account_id }} &middot; {{ active_range_label }}{% else %}Campaign and creative performance{% endif %}
+            {% if connected %}{{ org.meta_ads_account_name|default:org.meta_ads_account_id }} {% if data.selected_campaign %}&middot; {{ data.selected_campaign.name }} {% endif %}&middot; {{ active_range_label }}{% else %}Campaign and creative performance{% endif %}
         </p>
     </div>
 </div>
@@ -115,6 +122,32 @@
             <li><a class="dropdown-item{% if active_range == 'custom' %} active{% endif %}" href="?{{ custom_range_query }}{% if creative_query %}&amp;{{ creative_query }}{% endif %}">Custom</a></li>
         </ul>
     </div>
+    {% if data.campaign_options or data.selected_campaign %}
+    <div class="dropdown" id="campaignPicker">
+        <button class="window-selector-btn campaign-picker-btn dropdown-toggle" type="button" data-bs-toggle="dropdown" aria-expanded="false" aria-label="Campaign: {% if data.selected_campaign %}{{ data.selected_campaign.name }}{% else %}All campaigns{% endif %}">
+            <i class="bi bi-megaphone"></i> <span class="campaign-picker-label">{% if data.selected_campaign %}{{ data.selected_campaign.name }}{% else %}All campaigns{% endif %}</span>
+        </button>
+        <div class="dropdown-menu campaign-menu">
+            {% if data.campaign_options|length > 8 %}
+            <div class="campaign-menu-search">
+                <input type="search" class="form-control form-control-sm" id="campaignSearch" placeholder="Search campaigns" aria-label="Search campaigns" autocomplete="off">
+            </div>
+            {% endif %}
+            <div class="campaign-menu-list">
+                <a class="dropdown-item{% if not selected_campaign_id %} active{% endif %}" href="?{{ all_campaigns_query }}"{% if not selected_campaign_id %} aria-current="true"{% endif %}>All campaigns</a>
+                {% for c in data.campaign_options %}
+                {% if c.id %}
+                <a class="dropdown-item campaign-option{% if c.id == selected_campaign_id %} active{% endif %}" href="?{{ all_campaigns_query }}&amp;campaign={{ c.id|urlencode:'' }}"{% if c.id == selected_campaign_id %} aria-current="true"{% endif %}>
+                    <span class="campaign-menu-name">{{ c.name }}</span>
+                    {% if c.status %}<span class="badge ads-status {% if c.status == 'ACTIVE' %}bg-success-subtle text-success-emphasis{% else %}bg-secondary-subtle text-secondary-emphasis{% endif %}">{{ c.status|lower }}</span>{% endif %}
+                </a>
+                {% endif %}
+                {% endfor %}
+                <div class="text-muted small px-3 py-2 d-none" id="campaignSearchEmpty">No campaigns match.</div>
+            </div>
+        </div>
+    </div>
+    {% endif %}
     {% if active_range == 'custom' %}
     <form class="d-flex flex-wrap align-items-center gap-2" method="get">
         <input type="hidden" name="range" value="custom">
@@ -155,8 +188,14 @@
     <div class="card-body">
         <div class="empty-state">
             <i class="bi bi-megaphone"></i>
+            {% if data.selected_campaign %}
+            <p>{{ data.selected_campaign.name }} had no ads in this period.</p>
+            <a href="?{{ all_campaigns_query }}" class="btn btn-outline-secondary">View all campaigns</a>
+            <a href="?range=maximum&amp;{{ creative_query }}" class="btn btn-outline-secondary">View lifetime</a>
+            {% else %}
             <p>No ads delivered in this period.</p>
             <a href="?range=maximum" class="btn btn-outline-secondary">View lifetime</a>
+            {% endif %}
         </div>
     </div>
 </div>
@@ -177,6 +216,7 @@
             {% else %}
             <div class="stat-label">Impressions</div>
             <div class="stat-value">{{ t.impressions|intcomma }}</div>
+            <div class="text-muted small mt-1">Times ads were shown</div>
             {% endif %}
         </div>
     </div>
@@ -203,6 +243,8 @@
     </div>
 </div>
 
+{# One campaign's numbers are already in the boxes above, so skip the table. #}
+{% if not data.selected_campaign %}
 <div class="card mb-4" id="campaignsCard" data-preview-count="{{ campaigns_preview_count }}">
     <div class="card-header d-flex flex-wrap justify-content-between align-items-center gap-2">
         <div>
@@ -258,6 +300,7 @@
         {% endif %}
     </div>
 </div>
+{% endif %}
 
 <div class="card mb-4">
     <div class="card-header d-flex flex-wrap justify-content-between align-items-center gap-2">
@@ -269,6 +312,7 @@
         </div>
         <form method="get" class="creative-controls d-flex flex-wrap align-items-center gap-2">
             {% for name, value in range_params.items %}<input type="hidden" name="{{ name }}" value="{{ value }}">{% endfor %}
+            {% if selected_campaign_id %}<input type="hidden" name="campaign" value="{{ selected_campaign_id }}">{% endif %}
             <div class="input-group input-group-sm w-auto">
                 <label class="input-group-text" for="creativeSort">Rank by</label>
                 <select id="creativeSort" name="sort" class="form-select form-select-sm" onchange="this.form.submit()">
@@ -301,7 +345,7 @@
             <i class="bi bi-funnel"></i>
             <p>No creatives spent at least {{ cur }}{{ min_spend_applied|intcomma }} in this period.</p>
             {% if min_spend_applied > data.pool_min_spend %}
-            <a href="?{{ range_query }}&amp;sort={{ active_sort }}&amp;min_spend={{ data.pool_min_spend }}&amp;group={% if group_creatives %}1{% else %}0{% endif %}" class="btn btn-outline-secondary">Lower the minimum to {{ cur }}{{ data.pool_min_spend }}</a>
+            <a href="?{{ range_query }}&amp;sort={{ active_sort }}&amp;min_spend={{ data.pool_min_spend }}&amp;group={% if group_creatives %}1{% else %}0{% endif %}{% if selected_campaign_id %}&amp;campaign={{ selected_campaign_id|urlencode:'' }}{% endif %}" class="btn btn-outline-secondary">Lower the minimum to {{ cur }}{{ data.pool_min_spend }}</a>
             {% endif %}
         </div>
         {% else %}
@@ -484,6 +528,28 @@ document.addEventListener('DOMContentLoaded', function () {
         };
         if (toggle) toggle.addEventListener('click', function () { expanded = !expanded; renderCampaigns(); });
         activeOnly.addEventListener('change', renderCampaigns);
+    }
+
+    // Campaign picker: filter the list as you type.
+    var search = document.getElementById('campaignSearch');
+    if (search) {
+        var options = Array.prototype.slice.call(document.querySelectorAll('.campaign-option'));
+        var noMatch = document.getElementById('campaignSearchEmpty');
+        var filterOptions = function () {
+            var term = search.value.trim().toLowerCase();
+            var shown = 0;
+            options.forEach(function (option) {
+                var name = option.querySelector('.campaign-menu-name').textContent.toLowerCase();
+                var match = name.indexOf(term) !== -1;
+                option.classList.toggle('d-none', !match);
+                if (match) shown += 1;
+            });
+            noMatch.classList.toggle('d-none', shown > 0);
+        };
+        search.addEventListener('input', filterOptions);
+        var picker = document.getElementById('campaignPicker');
+        picker.addEventListener('shown.bs.dropdown', function () { search.focus(); });
+        picker.addEventListener('hidden.bs.dropdown', function () { search.value = ''; filterOptions(); });
     }
 
     var panel = document.getElementById('creativePanel');

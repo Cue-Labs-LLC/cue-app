@@ -1969,3 +1969,155 @@ class AdsAnalystRoleTests(_MetaAdsDashboardFixtures, TestCase):
                 # Performance numbers stay.
                 self.assertIn('ROAS', html)
                 self.assertIn('<dt>Impressions</dt>', html)
+
+
+class MetaAdsCampaignPickerTests(_MetaAdsDashboardFixtures, TestCase):
+    """?campaign=<id> narrows the whole Meta Ads page to one campaign."""
+
+    CAMPAIGNS = [
+        _ad_row('700.00', 70000, 700, purchases=30, value='1500.00', campaign_id='c1', campaign_name='Alpha'),
+        _ad_row('300.00', 30000, 300, purchases=20, value='900.00', campaign_id='c2', campaign_name='Beta & Co'),
+    ]
+    PICKER_ADS = [
+        _ad_row('600.00', 60000, 600, purchases=25, value='1200.00', ad_id='1', ad_name='A1', campaign_id='c1'),
+        _ad_row('200.00', 20000, 200, purchases=15, value='600.00', ad_id='2', ad_name='B1', campaign_id='c2'),
+        _ad_row('100.00', 10000, 100, purchases=5, value='300.00', ad_id='3', ad_name='B2', campaign_id='c2'),
+    ]
+
+    def _mock_campaigns(self, mock_client_cls, campaigns=None, keys=None):
+        client = self._mock(mock_client_cls, self.PICKER_ADS, keys=keys)
+        rows = self.CAMPAIGNS if campaigns is None else campaigns
+        client.get_account_insights.side_effect = lambda account_id, level, **kw: (
+            rows if level == 'campaign' else self.PICKER_ADS
+        )
+        client.list_campaigns.return_value = [{'id': 'c2', 'status': 'ACTIVE'}]
+        return client
+
+    @patch('tickets.services.meta_ads_dashboard.MetaAdsClient')
+    def test_default_shows_all_campaigns(self, mock_client_cls):
+        self._mock_campaigns(mock_client_cls)
+        response = self.client.get(self.url, {'sort': 'spend'})
+        data = response.context['data']
+        self.assertIsNone(data['selected_campaign'])
+        self.assertEqual(data['totals']['spend'], Decimal('1000.00'))
+        self.assertEqual(self._ids(response), ['1', '2', '3'])
+        self.assertContains(response, 'All campaigns')
+        self.assertContains(response, 'campaign=c2')
+        self.assertContains(response, 'id="campaignsCard"')
+        self.assertNotContains(response, 'id="campaignSearch"')
+
+    @patch('tickets.services.meta_ads_dashboard.MetaAdsClient')
+    def test_pick_narrows_totals_and_creatives(self, mock_client_cls):
+        # Ads 1 and 2 share a creative across campaigns; only ad 2 may count here.
+        self._mock_campaigns(mock_client_cls, keys={'1': 'video:X', '2': 'video:X'})
+        response = self.client.get(self.url, {'sort': 'spend', 'campaign': 'c2'})
+        data = response.context['data']
+        self.assertEqual(data['selected_campaign'], {'id': 'c2', 'name': 'Beta & Co', 'status': 'ACTIVE'})
+        self.assertEqual(data['totals']['spend'], Decimal('300.00'))
+        self.assertEqual(data['totals']['roas'], Decimal('3.00'))
+        self.assertEqual(self._ids(response), ['2', '3'])
+        self.assertEqual(data['creatives'][0]['ad_count'], 1)
+        self.assertEqual([c['id'] for c in data['campaign_options']], ['c1', 'c2'])
+        self.assertContains(response, 'Beta &amp; Co')
+        self.assertNotContains(response, 'id="campaignsCard"')
+
+    @patch('tickets.services.meta_ads_dashboard.MetaAdsClient')
+    def test_switching_campaign_makes_no_new_insights_calls(self, mock_client_cls):
+        client = self._mock_campaigns(mock_client_cls)
+        self.client.get(self.url)
+        calls = client.get_account_insights.call_count
+        self.client.get(self.url, {'campaign': 'c1'})
+        self.client.get(self.url, {'campaign': 'c2'})
+        self.assertEqual(client.get_account_insights.call_count, calls)
+
+    @patch('tickets.services.meta_ads_dashboard.MetaAdsClient')
+    def test_other_controls_keep_the_campaign(self, mock_client_cls):
+        self._mock_campaigns(mock_client_cls)
+        response = self.client.get(self.url, {'sort': 'purchases', 'campaign': 'c2'})
+        # Date menu, sort form, and "All campaigns" (which drops it, keeping the sort).
+        self.assertContains(response, 'href="?range=last_7d&amp;sort=purchases&amp;campaign=c2"')
+        self.assertContains(response, '<input type="hidden" name="campaign" value="c2">', html=True)
+        self.assertContains(response, 'href="?range=last_30d&amp;sort=purchases"')
+        self.assertIn('campaign=c2', response.context['show_more_query'])
+        lower = self.client.get(self.url, {'sort': 'roas', 'min_spend': '1000', 'campaign': 'c2'})
+        self.assertContains(lower, 'min_spend=25&amp;group=1&amp;campaign=c2')
+        custom = self.client.get(self.url, {'range': 'custom', 'campaign': 'c2'})
+        self.assertContains(custom, '<input type="hidden" name="campaign" value="c2">', count=2, html=True)
+
+    @patch('tickets.services.meta_ads_dashboard.MetaAdsClient')
+    def test_campaign_without_ads_in_range(self, mock_client_cls):
+        self._mock_campaigns(mock_client_cls)
+        MetaAdDailyInsight.objects.create(
+            organization=self.org, ad_account_id='act_123', date=date(2024, 1, 1), ad_id='9',
+            campaign_id='old', campaign_name='Old Tour',
+        )
+        response = self.client.get(self.url, {'campaign': 'old'})
+        self.assertContains(response, 'Old Tour had no ads in this period.')
+        self.assertContains(response, 'href="?range=maximum&amp;campaign=old"')
+        self.assertContains(response, 'View all campaigns')
+
+    @patch('tickets.services.meta_ads_dashboard.MetaAdsClient')
+    def test_other_orgs_campaign_name_is_not_shown(self, mock_client_cls):
+        self._mock_campaigns(mock_client_cls)
+        other = Organization.objects.create(name='Other', slug='other-picker')
+        MetaAdDailyInsight.objects.create(
+            organization=other, ad_account_id='act_123', date=date(2024, 1, 1), ad_id='9',
+            campaign_id='secret', campaign_name='Secret Tour',
+        )
+        response = self.client.get(self.url, {'campaign': 'secret'})
+        self.assertContains(response, 'Selected campaign had no ads in this period.')
+        self.assertNotContains(response, 'Secret Tour')
+
+    @patch('tickets.services.meta_ads_dashboard.MetaAdsClient')
+    def test_bad_campaign_values_are_safe(self, mock_client_cls):
+        self._mock_campaigns(mock_client_cls)
+        response = self.client.get(self.url, {'campaign': '"><script>x</script>'})
+        self.assertEqual(response.status_code, 200)
+        self.assertNotContains(response, '<script>x</script>')
+        too_long = self.client.get(self.url, {'campaign': 'x' * 65})
+        self.assertIsNone(too_long.context['data']['selected_campaign'])
+
+    @patch('tickets.services.meta_ads_dashboard.MetaAdsClient')
+    def test_search_box_appears_for_long_lists(self, mock_client_cls):
+        self._mock_campaigns(mock_client_cls, campaigns=[
+            _ad_row('10.00', 100, 1, campaign_id=f'k{i}', campaign_name=f'Campaign {i}') for i in range(9)
+        ])
+        self.assertContains(self.client.get(self.url), 'id="campaignSearch"')
+
+    @patch('tickets.services.meta_ads_dashboard.MetaAdsClient')
+    def test_ads_analyst_can_pick_without_seeing_spend(self, mock_client_cls):
+        self._mock_campaigns(mock_client_cls)
+        user = User.objects.create_user(username='an', email='an@example.com', password='pass123')
+        role = UserProfile.OrgRole.ADS_ANALYST
+        UserProfile.objects.create(user=user, organization=self.org, org_role=role)
+        OrganizationMembership.objects.create(user=user, organization=self.org, org_role=role)
+        self.client.force_login(user)
+        response = self.client.get(self.url, {'campaign': 'c2', 'sort': 'spend'})
+        self.assertContains(response, 'id="campaignPicker"')
+        self.assertContains(response, '<dt>Purchase value</dt><dd>$300.00</dd>')
+        self.assertNotContains(response, '$300.00</div>')  # total spend
+        for amount in ('$200.00', '$100.00'):  # spend per ad
+            self.assertNotContains(response, f'{amount}</')
+
+    @patch('tickets.services.meta_ads_dashboard.MetaAdsClient')
+    def test_works_on_synced_data(self, mock_client_cls):
+        from datetime import timedelta
+        from django.utils import timezone
+        client = self._mock_campaigns(mock_client_cls)
+        today = timezone.localdate()
+        self.org.meta_ads_synced_since = today - timedelta(days=60)
+        self.org.meta_ads_synced_at = timezone.now()
+        self.org.save()
+        for ad_id, campaign, spend in (('1', 'c1', '500'), ('2', 'c2', '120'), ('3', 'c2', '80')):
+            MetaAdDailyInsight.objects.create(
+                organization=self.org, ad_account_id='act_123', date=today - timedelta(days=2), ad_id=ad_id,
+                ad_name=ad_id, campaign_id=campaign, campaign_name=campaign.upper(), currency='USD',
+                spend=Decimal(spend), impressions=100, link_clicks=10,
+            )
+        response = self.client.get(self.url, {'campaign': 'c2', 'sort': 'spend'})
+        data = response.context['data']
+        self.assertEqual(data['source'], 'synced')
+        self.assertEqual(data['totals']['spend'], Decimal('200.00'))
+        self.assertEqual(self._ids(response), ['2', '3'])
+        self.assertEqual(len(data['campaign_options']), 2)
+        client.get_account_insights.assert_not_called()

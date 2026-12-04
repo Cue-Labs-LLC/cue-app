@@ -5,8 +5,8 @@ connection (see tickets/integrations/meta_ads.py). Nothing is persisted.
 
 Meta rate-limits Insights calls hard (especially on the Limited Marketing API
 tier), so the raw Insights pull is cached per date range and everything the
-user can change without a new range — creative sort, minimum spend, grouping —
-is computed from that cache instead of re-querying Meta. Creative details
+user can change without a new range — campaign, creative sort, minimum spend,
+grouping — is computed from that cache instead of re-querying Meta. Creative details
 and creative keys are cached per account (one dict each, not a key per ad:
 hundreds of keys would overflow LocMemCache's 300-entry cull in dev).
 """
@@ -170,6 +170,12 @@ def resolve_creatives_shown(value):
     return max(1, min(pages, MAX_CREATIVES_SHOWN // CREATIVES_PAGE_SIZE)) * CREATIVES_PAGE_SIZE
 
 
+def resolve_campaign_id(value):
+    """The picked campaign's id, or '' for all campaigns."""
+    value = (value or '').strip()
+    return value if len(value) <= 64 else ''
+
+
 def resolve_min_spend(value, sort):
     """Spend floor for ``sort``: always 0 for the spend sort, else a known option."""
     if sort == 'spend':
@@ -260,6 +266,7 @@ def _ad_from_row(row: dict) -> dict:
         'id': row.get('ad_id'),
         'name': row.get('ad_name') or 'Untitled ad',
         'adset_name': row.get('adset_name') or '',
+        'campaign_id': row.get('campaign_id') or '',
         'campaign_name': row.get('campaign_name') or '',
         'reach': _to_int(row.get('reach')),
         'frequency': _to_decimal(row.get('frequency')),
@@ -306,8 +313,9 @@ class MetaAdsDashboardCalculator:
 
     def __init__(self, organization, date_range=None,
                  sort=DEFAULT_CREATIVE_SORT, min_spend=None, group=DEFAULT_GROUP_CREATIVES,
-                 shown=CREATIVES_PAGE_SIZE):
+                 shown=CREATIVES_PAGE_SIZE, campaign_id=''):
         self.organization = organization
+        self.campaign_id = resolve_campaign_id(campaign_id)
         self.shown = resolve_creatives_shown(shown)
         self.date_range = date_range or preset_date_range(DEFAULT_DATE_PRESET)
         self.sort, self.sort_label = resolve_creative_sort(sort)
@@ -336,6 +344,13 @@ class MetaAdsDashboardCalculator:
         campaigns.sort(key=lambda c: c['spend'], reverse=True)
         ads = performance['ads']
         ads.sort(key=lambda a: a['spend'], reverse=True)
+        ad_pool_capped = len(ads) >= AD_POOL_LIMIT
+
+        # The picker always lists every campaign in the range.
+        campaign_options = [{k: c[k] for k in ('id', 'name', 'status')} for c in campaigns]
+        if self.campaign_id:
+            campaigns = [c for c in campaigns if c['id'] == self.campaign_id]
+            ads = [a for a in ads if a['campaign_id'] == self.campaign_id]
 
         if self.group:
             keys = self._creative_keys([a['id'] for a in ads if a['id']])
@@ -354,6 +369,8 @@ class MetaAdsDashboardCalculator:
             'currency_prefix': '$' if currency in ('', 'USD', 'CAD', 'AUD') else f'{currency} ',
             'totals': _sum_metrics(campaigns),
             'campaigns': campaigns,
+            'campaign_options': campaign_options,
+            'selected_campaign': self._selected_campaign(campaigns),
             'creatives': creatives,
             'qualifying_creatives': len(units),
             'has_more_creatives': len(units) > self.shown and self.shown < MAX_CREATIVES_SHOWN,
@@ -361,11 +378,32 @@ class MetaAdsDashboardCalculator:
             # Set when Meta rate-limited the pull and we fell back to older data.
             'stale_fetched_at': self.stale_fetched_at,
             # True when more ads cleared the pool floor than we pull.
-            'ad_pool_capped': len(ads) >= AD_POOL_LIMIT,
+            'ad_pool_capped': ad_pool_capped,
             # 'synced' (summed from MetaAdDailyInsight) or 'live' (Insights API).
             'source': performance['source'],
             'synced_at': performance.get('synced_at'),
         }
+
+    def _selected_campaign(self, campaigns):
+        """The picked campaign's id/name/status, or None when showing all.
+
+        A pick survives a date change, so the campaign may have no ads in this
+        range; its name then comes from synced history when there is any.
+        """
+        if not self.campaign_id:
+            return None
+        if campaigns:
+            return {k: campaigns[0][k] for k in ('id', 'name', 'status')}
+        org = self.organization
+        name = (
+            MetaAdDailyInsight.objects
+            .filter(organization=org, ad_account_id=org.meta_ads_account_id, campaign_id=self.campaign_id)
+            .exclude(campaign_name='')
+            .order_by('-date')
+            .values_list('campaign_name', flat=True)
+            .first()
+        )
+        return {'id': self.campaign_id, 'name': name or 'Selected campaign', 'status': ''}
 
     def uses_synced_data(self, today=None) -> bool:
         """True when the daily sync fully covers this range and is fresh."""
@@ -406,10 +444,13 @@ class MetaAdsDashboardCalculator:
             }
             for row in rows.values('campaign_id').annotate(name=Max('campaign_name'), **sums)
         ]
+        # Narrow before the pool limit so a small campaign's ads aren't cut off.
+        pool = rows.filter(campaign_id=self.campaign_id) if self.campaign_id else rows
         ad_rows = (
-            rows.values('ad_id')
+            pool.values('ad_id')
             .annotate(
-                name=Max('ad_name'), adset=Max('adset_name'), campaign=Max('campaign_name'), **sums,
+                name=Max('ad_name'), adset=Max('adset_name'), campaign=Max('campaign_name'),
+                campaign_ref=Max('campaign_id'), **sums,
             )
             .filter(spend__gte=AD_POOL_MIN_SPEND)
             .order_by('-spend')[:AD_POOL_LIMIT]
@@ -419,6 +460,7 @@ class MetaAdsDashboardCalculator:
                 'id': row['ad_id'],
                 'name': row['name'] or 'Untitled ad',
                 'adset_name': row['adset'] or '',
+                'campaign_id': row['campaign_ref'] or '',
                 'campaign_name': row['campaign'] or '',
                 'reach': None,
                 'frequency': None,
