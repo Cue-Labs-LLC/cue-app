@@ -1,4 +1,7 @@
-"""Meta Ads performance dashboard: campaign + creative metrics for the org's ad account.
+"""Meta Ads performance pages: campaign + creative metrics for the org's ad account.
+
+Campaigns and creatives are separate pages backed by one calculator; the
+campaigns page skips the creative-only work (grouping, creative details).
 
 Reads live from the Graph API Insights endpoint using the org's existing Meta Ads
 connection (see tickets/integrations/meta_ads.py). Nothing is persisted.
@@ -335,21 +338,48 @@ class MetaAdsDashboardCalculator:
         org = self.organization
         return f'meta_ads:{org.pk}:{org.meta_ads_account_id}'
 
-    def calculate(self, refresh=False) -> dict:
-        """Raises MetaAdsAPIError if Meta rejects the request (e.g. expired token)."""
+    def calculate(self, refresh=False, include_creatives=True) -> dict:
+        """Raises MetaAdsAPIError if Meta rejects the request (e.g. expired token).
+
+        ``include_creatives=False`` (the campaigns page) skips ranking, grouping,
+        and creative details. Live data still comes from the shared raw pull, so
+        switching between the two pages doesn't re-query Meta.
+        """
         performance = (
-            self._synced_performance() if self.uses_synced_data() else self._live_performance(refresh)
+            self._synced_performance(include_ads=include_creatives)
+            if self.uses_synced_data() else self._live_performance(refresh)
         )
         campaigns = performance['campaigns']
         campaigns.sort(key=lambda c: c['spend'], reverse=True)
-        ads = performance['ads']
-        ads.sort(key=lambda a: a['spend'], reverse=True)
-        ad_pool_capped = len(ads) >= AD_POOL_LIMIT
 
         # The picker always lists every campaign in the range.
         campaign_options = [{k: c[k] for k in ('id', 'name', 'status')} for c in campaigns]
         if self.campaign_id:
             campaigns = [c for c in campaigns if c['id'] == self.campaign_id]
+
+        currency = performance['currency']
+        data = {
+            'currency': currency,
+            'currency_prefix': '$' if currency in ('', 'USD', 'CAD', 'AUD') else f'{currency} ',
+            'totals': _sum_metrics(campaigns),
+            'campaigns': campaigns,
+            'campaign_options': campaign_options,
+            'selected_campaign': self._selected_campaign(campaigns),
+            # Set when Meta rate-limited the pull and we fell back to older data.
+            'stale_fetched_at': self.stale_fetched_at,
+            # 'synced' (summed from MetaAdDailyInsight) or 'live' (Insights API).
+            'source': performance['source'],
+            'synced_at': performance.get('synced_at'),
+        }
+        if include_creatives:
+            data.update(self._creatives(performance['ads'], refresh))
+        return data
+
+    def _creatives(self, ads, refresh) -> dict:
+        """The ranked creative cards (and paging info) for the picked campaign(s)."""
+        ads.sort(key=lambda a: a['spend'], reverse=True)
+        ad_pool_capped = len(ads) >= AD_POOL_LIMIT
+        if self.campaign_id:
             ads = [a for a in ads if a['campaign_id'] == self.campaign_id]
 
         if self.group:
@@ -362,26 +392,13 @@ class MetaAdsDashboardCalculator:
         units.sort(key=self._sort_key)
         creatives = units[:self.shown]
         self._attach_details(creatives, refresh)
-
-        currency = performance['currency']
         return {
-            'currency': currency,
-            'currency_prefix': '$' if currency in ('', 'USD', 'CAD', 'AUD') else f'{currency} ',
-            'totals': _sum_metrics(campaigns),
-            'campaigns': campaigns,
-            'campaign_options': campaign_options,
-            'selected_campaign': self._selected_campaign(campaigns),
             'creatives': creatives,
             'qualifying_creatives': len(units),
             'has_more_creatives': len(units) > self.shown and self.shown < MAX_CREATIVES_SHOWN,
             'pool_min_spend': AD_POOL_MIN_SPEND,
-            # Set when Meta rate-limited the pull and we fell back to older data.
-            'stale_fetched_at': self.stale_fetched_at,
             # True when more ads cleared the pool floor than we pull.
             'ad_pool_capped': ad_pool_capped,
-            # 'synced' (summed from MetaAdDailyInsight) or 'live' (Insights API).
-            'source': performance['source'],
-            'synced_at': performance.get('synced_at'),
         }
 
     def _selected_campaign(self, campaigns):
@@ -415,11 +432,12 @@ class MetaAdsDashboardCalculator:
         since, _ = self.date_range.bounds(today or django_tz.localdate())
         return since >= org.meta_ads_synced_since
 
-    def _synced_performance(self) -> dict:
+    def _synced_performance(self, include_ads=True) -> dict:
         """Campaign + ad metrics summed from synced daily rows (no Insights calls).
 
         Reach/frequency aren't stored (not additive across days), so they're
-        unavailable here and render as "-".
+        unavailable here and render as "-". ``include_ads=False`` skips the
+        ad-level query when only campaigns are needed.
         """
         org = self.organization
         since, until = self.date_range.bounds(django_tz.localdate())
@@ -446,7 +464,7 @@ class MetaAdsDashboardCalculator:
         ]
         # Narrow before the pool limit so a small campaign's ads aren't cut off.
         pool = rows.filter(campaign_id=self.campaign_id) if self.campaign_id else rows
-        ad_rows = (
+        ad_rows = [] if not include_ads else (
             pool.values('ad_id')
             .annotate(
                 name=Max('ad_name'), adset=Max('adset_name'), campaign=Max('campaign_name'),

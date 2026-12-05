@@ -1,0 +1,156 @@
+{% extends 'tickets/meta_ads_base.html' %}
+{% load tickets_extras %}
+
+{% block title %}Campaigns - Meta Ads{% endblock %}
+
+{% block ads_head %}
+<style>
+.ads-table td, .ads-table th { white-space: nowrap; }
+.ads-table td:first-child { white-space: normal; min-width: 220px; }
+.campaign-link { color: inherit; text-decoration: none; }
+.campaign-link:hover, .campaign-link:focus-visible { text-decoration: underline; }
+</style>
+{% endblock %}
+
+{% block ads_content %}
+{% with t=data.totals cur=data.currency_prefix %}
+<div class="row g-3 mb-4">
+    <div class="col-6 col-lg-3">
+        <div class="stat-card stat-card--accent">
+            {% if show_spend %}
+            <div class="stat-label">Spend</div>
+            <div class="stat-value">{{ cur }}{{ t.spend|currency }}</div>
+            <div class="text-muted small mt-1">{{ t.impressions|intcomma }} impressions</div>
+            {% else %}
+            <div class="stat-label">Impressions</div>
+            <div class="stat-value">{{ t.impressions|intcomma }}</div>
+            <div class="text-muted small mt-1">Times ads were shown</div>
+            {% endif %}
+        </div>
+    </div>
+    <div class="col-6 col-lg-3">
+        <div class="stat-card stat-card--success">
+            <div class="stat-label">Purchases</div>
+            <div class="stat-value">{% if t.purchases is None %}&mdash;{% else %}{{ t.purchases|intcomma }}{% endif %}</div>
+            <div class="text-muted small mt-1">{% if t.cost_per_purchase %}{{ cur }}{{ t.cost_per_purchase|currency }} per purchase{% else %}No cost per purchase{% endif %}</div>
+        </div>
+    </div>
+    <div class="col-6 col-lg-3">
+        <div class="stat-card stat-card--success">
+            <div class="stat-label">ROAS</div>
+            <div class="stat-value">{% if t.roas is None %}&mdash;{% else %}{{ t.roas }}x{% endif %}</div>
+            <div class="text-muted small mt-1">{% if t.purchase_value is None %}No purchase value reported{% else %}{{ cur }}{{ t.purchase_value|currency }} purchase value{% endif %}</div>
+        </div>
+    </div>
+    <div class="col-6 col-lg-3">
+        <div class="stat-card stat-card--info">
+            <div class="stat-label">Link CTR</div>
+            <div class="stat-value">{% if t.ctr is None %}&mdash;{% else %}{{ t.ctr }}%{% endif %}</div>
+            <div class="text-muted small mt-1">{{ t.link_clicks|intcomma }} clicks{% if t.cpc %} &middot; {{ cur }}{{ t.cpc|currency }} CPC{% endif %}</div>
+        </div>
+    </div>
+</div>
+
+{% if data.selected_campaign %}
+<div class="card mb-4">
+    <div class="card-body d-flex flex-wrap justify-content-between align-items-center gap-2">
+        <span class="text-muted">Showing totals for {{ data.selected_campaign.name }}.</span>
+        <a href="{% url 'tickets:meta_ads_creatives' %}?{{ shared_query }}" class="btn btn-sm btn-outline-secondary"><i class="bi bi-images me-1"></i>View its creatives</a>
+    </div>
+</div>
+{% else %}
+<div class="card mb-4" id="campaignsCard" data-preview-count="{{ campaigns_preview_count }}">
+    <div class="card-header d-flex flex-wrap justify-content-between align-items-center gap-2">
+        <div>
+            <h5 class="mb-0">Campaigns</h5>
+            <span class="text-muted small" id="campaignsCount">{{ data.campaigns|length }} campaign{{ data.campaigns|length|pluralize }} with spend, by spend</span>
+        </div>
+        <div class="form-check form-switch mb-0">
+            <input class="form-check-input" type="checkbox" role="switch" id="campaignsActiveOnly">
+            <label class="form-check-label small" for="campaignsActiveOnly">Active only</label>
+        </div>
+    </div>
+    <div class="card-body p-0">
+        <div class="table-responsive">
+            <table class="table table-hover ads-table mb-0">
+                <thead>
+                    <tr>
+                        <th>Campaign</th>
+                        {% if show_spend %}<th class="text-end">Spend</th>{% endif %}
+                        <th class="text-end">Impressions</th>
+                        <th class="text-end">Link clicks</th>
+                        <th class="text-end">CTR</th>
+                        <th class="text-end">CPC</th>
+                        <th class="text-end">Purchases</th>
+                        <th class="text-end">Cost / purchase</th>
+                        <th class="text-end">ROAS</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for c in data.campaigns %}
+                    <tr class="campaign-row{% if forloop.counter > campaigns_preview_count %} d-none{% endif %}" data-status="{{ c.status }}">
+                        <td>
+                            {% if c.id %}<a class="campaign-link" href="{% url 'tickets:meta_ads_creatives' %}?{{ range_query }}&amp;campaign={{ c.id|urlencode:'' }}" title="View this campaign's creatives">{{ c.name }}</a>{% else %}{{ c.name }}{% endif %}
+                            {% if c.status %}<span class="badge ads-status ms-1 {% if c.status == 'ACTIVE' %}bg-success-subtle text-success-emphasis{% else %}bg-secondary-subtle text-secondary-emphasis{% endif %}">{{ c.status|lower }}</span>{% endif %}
+                        </td>
+                        {% if show_spend %}<td class="text-end">{{ cur }}{{ c.spend|currency }}</td>{% endif %}
+                        <td class="text-end">{{ c.impressions|intcomma }}</td>
+                        <td class="text-end">{{ c.link_clicks|intcomma }}</td>
+                        <td class="text-end">{% if c.ctr is None %}&mdash;{% else %}{{ c.ctr }}%{% endif %}</td>
+                        <td class="text-end">{% if c.cpc is None %}&mdash;{% else %}{{ cur }}{{ c.cpc|currency }}{% endif %}</td>
+                        <td class="text-end">{% if c.purchases is None %}&mdash;{% else %}{{ c.purchases|intcomma }}{% endif %}</td>
+                        <td class="text-end">{% if c.cost_per_purchase is None %}&mdash;{% else %}{{ cur }}{{ c.cost_per_purchase|currency }}{% endif %}</td>
+                        <td class="text-end">{% if c.roas is None %}&mdash;{% else %}{{ c.roas }}x{% endif %}</td>
+                    </tr>
+                    {% endfor %}
+                    <tr class="d-none" id="campaignsEmpty"><td colspan="{% if show_spend %}9{% else %}8{% endif %}" class="text-center text-muted py-4">No active campaigns spent in this period.</td></tr>
+                </tbody>
+            </table>
+        </div>
+        {% if data.campaigns|length > campaigns_preview_count %}
+        <div class="text-center border-top py-2">
+            <button type="button" class="btn btn-sm btn-link text-decoration-none" id="campaignsToggle" aria-expanded="false">Show all {{ data.campaigns|length }} campaigns</button>
+        </div>
+        {% endif %}
+    </div>
+</div>
+{% endif %}
+{% endwith %}
+{% endblock %}
+
+{% block ads_js %}
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+    // Campaigns: show the top N by spend, with "Show all" and "Active only".
+    // All rows are already rendered; this only toggles visibility.
+    var campaignsCard = document.getElementById('campaignsCard');
+    if (campaignsCard) {
+        var previewCount = parseInt(campaignsCard.dataset.previewCount, 10);
+        var rows = Array.prototype.slice.call(campaignsCard.querySelectorAll('.campaign-row'));
+        var toggle = document.getElementById('campaignsToggle');
+        var activeOnly = document.getElementById('campaignsActiveOnly');
+        var emptyRow = document.getElementById('campaignsEmpty');
+        var countLabel = document.getElementById('campaignsCount');
+        var expanded = false;
+        var renderCampaigns = function () {
+            var matching = 0;
+            rows.forEach(function (row) {
+                var matches = !activeOnly.checked || row.dataset.status === 'ACTIVE';
+                if (matches) matching += 1;
+                row.classList.toggle('d-none', !matches || (!expanded && matching > previewCount));
+            });
+            emptyRow.classList.toggle('d-none', matching > 0);
+            var noun = activeOnly.checked ? ' active campaign' : ' campaign';
+            countLabel.textContent = matching + noun + (matching === 1 ? '' : 's') + ' with spend, by spend';
+            if (toggle) {
+                toggle.parentElement.classList.toggle('d-none', matching <= previewCount);
+                toggle.textContent = expanded ? 'Show top ' + previewCount : 'Show all ' + matching + noun + 's';
+                toggle.setAttribute('aria-expanded', expanded ? 'true' : 'false');
+            }
+        };
+        if (toggle) toggle.addEventListener('click', function () { expanded = !expanded; renderCampaigns(); });
+        activeOnly.addEventListener('change', renderCampaigns);
+    }
+});
+</script>
+{% endblock %}
