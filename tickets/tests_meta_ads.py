@@ -639,6 +639,7 @@ class MetaAdsDashboardTests(TestCase):
         session['_org_id'] = str(self.org.id)
         session.save()
         self.url = reverse('tickets:meta_ads_dashboard')
+        self.creatives_url = reverse('tickets:meta_ads_creatives')
 
     def _mock_client(self, mock_client_cls):
         client = mock_client_cls.return_value
@@ -671,9 +672,10 @@ class MetaAdsDashboardTests(TestCase):
     def test_dashboard_totals_campaigns_and_creatives(self, mock_client_cls):
         client = self._mock_client(mock_client_cls)
 
-        response = self.client.get(self.url, {'range': 'last_7d', 'sort': 'spend', 'group': '0'})
+        response = self.client.get(self.url, {'range': 'last_7d'})
 
         self.assertEqual(response.status_code, 200)
+        self.assertTemplateUsed(response, 'tickets/meta_ads_campaigns.html')
         data = response.context['data']
         totals = data['totals']
         self.assertEqual(totals['spend'], Decimal('150.00'))
@@ -688,7 +690,15 @@ class MetaAdsDashboardTests(TestCase):
         # A campaign Meta reported no actions for has unknown (not zero) purchases.
         self.assertIsNone(data['campaigns'][1]['purchases'])
         self.assertIsNone(data['campaigns'][1]['roas'])
+        # The campaigns page does no creative work.
+        self.assertNotIn('creatives', data)
+        client.get_ad_details.assert_not_called()
+        client.get_ad_creative_keys.assert_not_called()
+        self.assertNotContains(response, 'id="creativePanel"')
 
+        response = self.client.get(self.creatives_url, {'range': 'last_7d', 'sort': 'spend', 'group': '0'})
+        self.assertTemplateUsed(response, 'tickets/meta_ads_creatives.html')
+        data = response.context['data']
         self.assertEqual([a['id'] for a in data['creatives']], ['101', '102'])
         self.assertEqual(data['creatives'][0]['thumbnail_url'], 'https://cdn.example.com/a1.jpg')
         self.assertEqual(data['creatives'][1]['thumbnail_url'], '')
@@ -729,7 +739,7 @@ class MetaAdsDashboardTests(TestCase):
         client = self._mock_client(mock_client_cls)
         client.get_ad_details.side_effect = MetaAdsAPIError('bad field')
 
-        response = self.client.get(self.url, {'sort': 'spend'})
+        response = self.client.get(self.creatives_url, {'sort': 'spend'})
 
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.context['data']['creatives'][0]['thumbnail_url'], '')
@@ -787,7 +797,7 @@ class MetaAdsDashboardTests(TestCase):
         from datetime import date
         client = self._mock_client(mock_client_cls)
 
-        response = self.client.get(self.url, {
+        response = self.client.get(self.creatives_url, {
             'range': 'custom', 'start': '2026-03-01', 'end': '2026-04-15', 'sort': 'purchases',
         })
 
@@ -988,6 +998,7 @@ class _MetaAdsDashboardFixtures:
         session['_org_id'] = str(self.org.id)
         session.save()
         self.url = reverse('tickets:meta_ads_dashboard')
+        self.creatives_url = reverse('tickets:meta_ads_creatives')
 
     def _mock(self, mock_client_cls, ad_rows, keys=None):
         client = mock_client_cls.return_value
@@ -1023,7 +1034,7 @@ class MetaAdsCreativeRankingTests(_MetaAdsDashboardFixtures, TestCase):
     @patch('tickets.services.meta_ads_dashboard.MetaAdsClient')
     def test_defaults_rank_by_roas_with_grouping_on(self, mock_client_cls):
         self._mock(mock_client_cls, self.ADS, keys={'2': 'video:B', '5': 'video:B'})
-        response = self.client.get(self.url)
+        response = self.client.get(self.creatives_url)
         self.assertEqual(response.context['active_sort'], 'roas')
         self.assertTrue(response.context['group_creatives'])
         self.assertEqual(response.context['min_spend_applied'], 100)
@@ -1031,29 +1042,29 @@ class MetaAdsCreativeRankingTests(_MetaAdsDashboardFixtures, TestCase):
         self.assertEqual(self._ids(response), ['2', '1', '4'])
         self.assertEqual(response.context['data']['creatives'][0]['ad_count'], 2)
         # Defaults stay out of links.
-        self.assertEqual(response.context['creative_query'], '')
+        self.assertEqual(response.context['page_query'], '')
 
     @patch('tickets.services.meta_ads_dashboard.MetaAdsClient')
     def test_spend_sort_has_no_floor(self, mock_client_cls):
         self._mock(mock_client_cls, self.ADS)
-        response = self.client.get(self.url, {'sort': 'spend', 'group': '0'})
+        response = self.client.get(self.creatives_url, {'sort': 'spend', 'group': '0'})
         self.assertEqual(self._ids(response), ['1', '4', '2', '5', '3'])
 
     @patch('tickets.services.meta_ads_dashboard.MetaAdsClient')
     def test_group_toggle_off_and_on(self, mock_client_cls):
         self._mock(mock_client_cls, self.ADS, keys={'2': 'video:B', '5': 'video:B'})
-        off = self.client.get(self.url, {'group': '0'})
+        off = self.client.get(self.creatives_url, {'group': '0'})
         # The form submits a hidden 0 plus the checked box's 1; the last value wins.
-        on = self.client.get(self.url + '?group=0&group=1')
+        on = self.client.get(self.creatives_url + '?group=0&group=1')
         self.assertFalse(off.context['group_creatives'])
-        self.assertEqual(off.context['creative_query'], 'group=0')
+        self.assertEqual(off.context['page_query'], 'group=0')
         self.assertTrue(on.context['group_creatives'])
         self.assertContains(on, '<input type="hidden" name="group" value="0">', html=True)
 
     @patch('tickets.services.meta_ads_dashboard.MetaAdsClient')
     def test_roas_sort_applies_default_min_spend_and_puts_unknowns_last(self, mock_client_cls):
         self._mock(mock_client_cls, self.ADS)
-        response = self.client.get(self.url, {'sort': 'roas', 'group': '0'})
+        response = self.client.get(self.creatives_url, {'sort': 'roas', 'group': '0'})
         # $5 "Lucky" and $60 copy are under the $100 default floor; NoPixel has no ROAS.
         self.assertEqual(self._ids(response), ['2', '1', '4'])
         self.assertEqual(response.context['min_spend_applied'], 100)
@@ -1061,7 +1072,7 @@ class MetaAdsCreativeRankingTests(_MetaAdsDashboardFixtures, TestCase):
     @patch('tickets.services.meta_ads_dashboard.MetaAdsClient')
     def test_lowest_min_spend_is_the_pool_floor(self, mock_client_cls):
         self._mock(mock_client_cls, self.ADS)
-        response = self.client.get(self.url, {'sort': 'roas', 'min_spend': '25', 'group': '0'})
+        response = self.client.get(self.creatives_url, {'sort': 'roas', 'min_spend': '25', 'group': '0'})
         # The $60 copy now qualifies; the $5 ad is under the $25 pool floor. Big and
         # the copy tie at 2.00x, broken by spend.
         self.assertEqual(self._ids(response), ['2', '1', '5', '4'])
@@ -1070,7 +1081,7 @@ class MetaAdsCreativeRankingTests(_MetaAdsDashboardFixtures, TestCase):
     @patch('tickets.services.meta_ads_dashboard.MetaAdsClient')
     def test_retired_any_min_spend_falls_back_to_default(self, mock_client_cls):
         self._mock(mock_client_cls, self.ADS)
-        response = self.client.get(self.url, {'sort': 'roas', 'min_spend': '0'})
+        response = self.client.get(self.creatives_url, {'sort': 'roas', 'min_spend': '0'})
         self.assertEqual(response.context['min_spend_applied'], 100)
         self.assertNotContains(response, '>Any<')
 
@@ -1083,9 +1094,9 @@ class MetaAdsCreativeRankingTests(_MetaAdsDashboardFixtures, TestCase):
         client = self._mock(mock_client_cls, many)
         client.get_ad_details.side_effect = lambda ids: {i: {'image_url': ''} for i in ids}
 
-        first = self.client.get(self.url, {'sort': 'spend', 'group': '0'})
-        second = self.client.get(self.url, {'sort': 'spend', 'group': '0', 'shown': '48'})
-        last = self.client.get(self.url, {'sort': 'spend', 'group': '0', 'shown': '72'})
+        first = self.client.get(self.creatives_url, {'sort': 'spend', 'group': '0'})
+        second = self.client.get(self.creatives_url, {'sort': 'spend', 'group': '0', 'shown': '48'})
+        last = self.client.get(self.creatives_url, {'sort': 'spend', 'group': '0', 'shown': '72'})
 
         self.assertEqual(len(self._ids(first)), 24)
         self.assertContains(first, 'Show more (24 of 60)')
@@ -1100,7 +1111,7 @@ class MetaAdsCreativeRankingTests(_MetaAdsDashboardFixtures, TestCase):
     @patch('tickets.services.meta_ads_dashboard.MetaAdsClient')
     def test_show_more_is_clamped(self, mock_client_cls):
         self._mock(mock_client_cls, self.ADS)
-        self.assertEqual(self.client.get(self.url, {'shown': '5000'}).context['data']['has_more_creatives'], False)
+        self.assertEqual(self.client.get(self.creatives_url, {'shown': '5000'}).context['data']['has_more_creatives'], False)
         from .services.meta_ads_dashboard import resolve_creatives_shown
         self.assertEqual(resolve_creatives_shown('5000'), 96)
         self.assertEqual(resolve_creatives_shown('junk'), 24)
@@ -1130,16 +1141,16 @@ class MetaAdsCreativeRankingTests(_MetaAdsDashboardFixtures, TestCase):
     @patch('tickets.services.meta_ads_dashboard.MetaAdsClient')
     def test_cost_per_purchase_sorts_ascending(self, mock_client_cls):
         self._mock(mock_client_cls, self.ADS)
-        response = self.client.get(self.url, {'sort': 'cost_per_purchase', 'min_spend': '25'})
+        response = self.client.get(self.creatives_url, {'sort': 'cost_per_purchase', 'min_spend': '25'})
         # $10 (Efficient), $20 (Copy), $25 (Big); NoPixel (no purchases) last.
         self.assertEqual(self._ids(response), ['2', '5', '1', '4'])
 
     @patch('tickets.services.meta_ads_dashboard.MetaAdsClient')
     def test_unknown_sort_and_min_spend_fall_back(self, mock_client_cls):
         self._mock(mock_client_cls, self.ADS)
-        response = self.client.get(self.url, {'sort': 'bogus', 'min_spend': '7'})
+        response = self.client.get(self.creatives_url, {'sort': 'bogus', 'min_spend': '7'})
         self.assertEqual(response.context['active_sort'], 'roas')
-        response = self.client.get(self.url, {'sort': 'ctr', 'min_spend': '7'})
+        response = self.client.get(self.creatives_url, {'sort': 'ctr', 'min_spend': '7'})
         self.assertEqual(response.context['min_spend_applied'], 100)
 
     @patch('tickets.services.meta_ads_dashboard.MetaAdsClient')
@@ -1147,7 +1158,7 @@ class MetaAdsCreativeRankingTests(_MetaAdsDashboardFixtures, TestCase):
         self._mock(mock_client_cls, self.ADS, keys={
             '1': 'video:A', '2': 'video:B', '3': 'video:C', '4': 'video:D', '5': 'video:B',
         })
-        response = self.client.get(self.url, {'group': '1', 'sort': 'spend'})
+        response = self.client.get(self.creatives_url, {'group': '1', 'sort': 'spend'})
 
         creatives = response.context['data']['creatives']
         self.assertEqual([c['id'] for c in creatives], ['1', '4', '2', '3'])
@@ -1174,8 +1185,8 @@ class MetaAdsCreativeRankingTests(_MetaAdsDashboardFixtures, TestCase):
         ]
         self._mock(mock_client_cls, ads, keys={'1': 'video:A', '2': 'video:A'})
 
-        ungrouped = self.client.get(self.url, {'sort': 'roas', 'group': '0'})
-        grouped = self.client.get(self.url, {'sort': 'roas', 'group': '1'})
+        ungrouped = self.client.get(self.creatives_url, {'sort': 'roas', 'group': '0'})
+        grouped = self.client.get(self.creatives_url, {'sort': 'roas', 'group': '1'})
 
         self.assertEqual(self._ids(ungrouped), [])
         self.assertContains(ungrouped, 'No creatives spent at least')
@@ -1185,7 +1196,7 @@ class MetaAdsCreativeRankingTests(_MetaAdsDashboardFixtures, TestCase):
     def test_grouping_falls_back_to_ungrouped_when_keys_fail(self, mock_client_cls):
         client = self._mock(mock_client_cls, self.ADS)
         client.get_ad_creative_keys.side_effect = MetaAdsAPIError('rate limited')
-        response = self.client.get(self.url, {'group': '1', 'sort': 'spend'})
+        response = self.client.get(self.creatives_url, {'group': '1', 'sort': 'spend'})
         self.assertEqual(response.status_code, 200)
         self.assertEqual(len(self._ids(response)), 5)
 
@@ -1193,9 +1204,9 @@ class MetaAdsCreativeRankingTests(_MetaAdsDashboardFixtures, TestCase):
     def test_changing_controls_reuses_cached_insights_and_keys(self, mock_client_cls):
         client = self._mock(mock_client_cls, self.ADS, keys={'1': 'video:A'})
 
-        self.client.get(self.url, {'group': '1'})
-        self.client.get(self.url, {'group': '1', 'sort': 'roas'})
-        self.client.get(self.url, {'sort': 'purchases'})
+        self.client.get(self.creatives_url, {'group': '1'})
+        self.client.get(self.creatives_url, {'group': '1', 'sort': 'roas'})
+        self.client.get(self.creatives_url, {'sort': 'purchases'})
 
         # One campaign + one ad Insights call total; keys fetched once.
         self.assertEqual(client.get_account_insights.call_count, 2)
@@ -1204,7 +1215,7 @@ class MetaAdsCreativeRankingTests(_MetaAdsDashboardFixtures, TestCase):
     @patch('tickets.services.meta_ads_dashboard.MetaAdsClient')
     def test_range_links_keep_creative_controls(self, mock_client_cls):
         self._mock(mock_client_cls, self.ADS)
-        response = self.client.get(self.url, {'sort': 'purchases', 'min_spend': '250', 'group': '0'})
+        response = self.client.get(self.creatives_url, {'sort': 'purchases', 'min_spend': '250', 'group': '0'})
         self.assertContains(response, 'href="?range=last_7d&amp;sort=purchases&amp;min_spend=250&amp;group=0"')
 
     def test_creative_key_prefers_video_then_image_then_creative_id(self):
@@ -1242,6 +1253,50 @@ class MetaAdsCreativeRankingTests(_MetaAdsDashboardFixtures, TestCase):
         self.assertEqual(keys['199'], 'video:v199')
 
 
+class MetaAdsPageSplitTests(_MetaAdsDashboardFixtures, TestCase):
+    """Campaigns and creatives are separate pages sharing range, campaign, and data."""
+
+    @patch('tickets.services.meta_ads_dashboard.MetaAdsClient')
+    def test_tabs_carry_range_and_campaign_but_not_creative_controls(self, mock_client_cls):
+        self._mock(mock_client_cls, self.ADS)
+        response = self.client.get(self.creatives_url, {
+            'range': 'last_7d', 'sort': 'purchases', 'group': '0', 'campaign': 'c1',
+        })
+        self.assertContains(response, f'href="{self.url}?range=last_7d&amp;campaign=c1"')
+        self.assertContains(response, f'href="{self.creatives_url}?range=last_7d&amp;campaign=c1"')
+        self.assertContains(response, 'aria-current="page"><i class="bi bi-images me-1"></i>Creatives')
+
+        response = self.client.get(self.url, {'range': 'last_7d'})
+        self.assertContains(response, f'href="{self.creatives_url}?range=last_7d"')
+        self.assertContains(response, 'aria-current="page"><i class="bi bi-megaphone me-1"></i>Campaigns')
+        # Campaign rows open that campaign's creatives.
+        self.assertContains(response, f'href="{self.creatives_url}?range=last_7d&amp;campaign=c1"')
+
+    @patch('tickets.services.meta_ads_dashboard.MetaAdsClient')
+    def test_pages_share_one_insights_pull(self, mock_client_cls):
+        client = self._mock(mock_client_cls, self.ADS)
+        self.client.get(self.url)
+        self.client.get(self.creatives_url)
+        self.client.get(self.url)
+        self.assertEqual(client.get_account_insights.call_count, 2)  # campaign + ad, once
+
+    @patch('tickets.services.meta_ads_dashboard.MetaAdsClient')
+    def test_campaigns_page_ignores_creative_params(self, mock_client_cls):
+        self._mock(mock_client_cls, self.ADS)
+        response = self.client.get(self.url, {'range': 'last_7d', 'sort': 'purchases', 'group': '0'})
+        self.assertEqual(response.context['page_query'], '')
+        self.assertContains(response, 'href="?range=last_30d"')
+        self.assertNotContains(response, 'sort=purchases')
+
+    def test_not_connected_creatives_page_shows_connect_cta(self):
+        self.org.meta_ads_account_id = ''
+        self.org.save(update_fields=['meta_ads_account_id'])
+        response = self.client.get(self.creatives_url)
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, reverse('tickets:meta_ads_settings'))
+        self.assertNotContains(response, 'Top creatives')
+
+
 class MetaAdsRateLimitTests(_MetaAdsDashboardFixtures, TestCase):
     """Rate-limit handling: friendly message, and last-good data when we have it."""
 
@@ -1261,10 +1316,10 @@ class MetaAdsRateLimitTests(_MetaAdsDashboardFixtures, TestCase):
     @patch('tickets.services.meta_ads_dashboard.MetaAdsClient')
     def test_rate_limited_refresh_serves_last_good_data(self, mock_client_cls):
         client = self._mock(mock_client_cls, self.ADS)
-        self.client.get(self.url)  # populates fresh + backup caches
+        self.client.get(self.creatives_url)  # populates fresh + backup caches
 
         client.get_account_insights.side_effect = self._rate_limit()
-        response = self.client.get(self.url, {'refresh': '1', 'sort': 'spend', 'group': '0'})
+        response = self.client.get(self.creatives_url, {'refresh': '1', 'sort': 'spend', 'group': '0'})
 
         self.assertEqual(len(response.context['data']['creatives']), 5)
         self.assertIsNotNone(response.context['data']['stale_fetched_at'])
@@ -1502,7 +1557,7 @@ class MetaAdsSyncedDashboardTests(_MetaAdsDashboardFixtures, TestCase):
         client = self._mock(mock_client_cls, [])
         client.list_campaigns.return_value = [{'id': 'c1', 'status': 'ACTIVE'}]
 
-        response = self.client.get(self.url, {'range': 'last_30d', 'sort': 'spend', 'group': '0'})
+        response = self.client.get(self.url, {'range': 'last_30d'})
 
         client.get_account_insights.assert_not_called()
         data = response.context['data']
@@ -1513,6 +1568,12 @@ class MetaAdsSyncedDashboardTests(_MetaAdsDashboardFixtures, TestCase):
         self.assertEqual(campaigns['c1']['spend'], Decimal('160.00'))
         self.assertEqual(campaigns['c1']['status'], 'ACTIVE')
         self.assertIsNone(campaigns['c2']['purchases'])  # every day lacked conversion data
+        self.assertContains(response, 'Synced')
+
+        response = self.client.get(self.creatives_url, {'range': 'last_30d', 'sort': 'spend', 'group': '0'})
+        client.get_account_insights.assert_not_called()
+        data = response.context['data']
+        self.assertEqual(data['source'], 'synced')
         ad = {c['id']: c for c in data['creatives']}
         self.assertEqual(set(ad), {'1', '2'})  # ad 3 under the $25 floor
         self.assertEqual(ad['1']['spend'], Decimal('150.00'))
@@ -1726,7 +1787,7 @@ class EventAdsInsightsTests(TestCase):
 class AdsAnalystRoleTests(_MetaAdsDashboardFixtures, TestCase):
     """The Ads Analyst org role opens the Meta Ads page and nothing else in the org."""
 
-    ALLOWED = {'meta_ads_dashboard', 'meta_ads_ad_preview'}
+    ALLOWED = {'meta_ads_dashboard', 'meta_ads_creatives', 'meta_ads_ad_preview'}
 
     def setUp(self):
         super().setUp()
@@ -1760,9 +1821,14 @@ class AdsAnalystRoleTests(_MetaAdsDashboardFixtures, TestCase):
     @patch('tickets.services.meta_ads_dashboard.MetaAdsClient')
     def test_can_open_ads_page(self, mock_client_cls):
         self._mock(mock_client_cls, self.ADS)
-        response = self.client.get(self.url, {'range': 'last_7d'})
-        self.assertEqual(response.status_code, 200)
-        self.assertIsNotNone(response.context['data'])
+        for url in (self.url, self.creatives_url):
+            with self.subTest(url=url):
+                response = self.client.get(url, {'range': 'last_7d'})
+                self.assertEqual(response.status_code, 200)
+                self.assertIsNotNone(response.context['data'])
+                # Both pages are in the analyst's sidebar.
+                self.assertContains(response, f'href="{self.url}"')
+                self.assertContains(response, f'href="{self.creatives_url}"')
 
     @patch('tickets.integrations.meta_ads.MetaAdsClient')
     def test_can_preview_own_org_ads_only(self, mock_client_cls):
@@ -1950,20 +2016,26 @@ class AdsAnalystRoleTests(_MetaAdsDashboardFixtures, TestCase):
 
         self._login(self.owner)
         html = self.client.get(self.url, params).content.decode()
-        self.assertIn('<dt>Spend</dt>', html)
         self.assertIn('>Spend</th>', html)
-        for amount in amounts:
+        self.assertIn('>Spend</div>', html)
+        self.assertIn(amounts[0], html)
+        html = self.client.get(self.creatives_url, params).content.decode()
+        self.assertIn('<dt>Spend</dt>', html)
+        for amount in amounts[1:]:
             self.assertIn(amount, html)
 
         self._login(self.analyst)
+        html = self.client.get(self.url, params).content.decode()
+        self.assertIn('Campaigns</h5>', html)
+        self.assertNotIn('>Spend</th>', html)
+        self.assertNotIn('>Spend</div>', html)
+        self.assertNotIn('$1,000.00<', html)
+        self.assertIn('ROAS', html)
         for sort in ('purchases', 'spend', 'cost_per_purchase'):
             with self.subTest(sort=sort):
-                html = self.client.get(self.url, {**params, 'sort': sort}).content.decode()
+                html = self.client.get(self.creatives_url, {**params, 'sort': sort}).content.decode()
                 self.assertIn('Top creatives', html)
                 self.assertNotIn('<dt>Spend</dt>', html)
-                self.assertNotIn('>Spend</th>', html)
-                self.assertNotIn('>Spend</div>', html)
-                self.assertNotIn('$1,000.00</td>', html)
                 for amount in ('500.00</dd>', '210.00</dd>', '150.00 spend', '60.00 spend'):
                     self.assertNotIn('$' + amount, html)
                 # Performance numbers stay.
@@ -1996,30 +2068,38 @@ class MetaAdsCampaignPickerTests(_MetaAdsDashboardFixtures, TestCase):
     @patch('tickets.services.meta_ads_dashboard.MetaAdsClient')
     def test_default_shows_all_campaigns(self, mock_client_cls):
         self._mock_campaigns(mock_client_cls)
-        response = self.client.get(self.url, {'sort': 'spend'})
+        response = self.client.get(self.url)
         data = response.context['data']
         self.assertIsNone(data['selected_campaign'])
         self.assertEqual(data['totals']['spend'], Decimal('1000.00'))
-        self.assertEqual(self._ids(response), ['1', '2', '3'])
         self.assertContains(response, 'All campaigns')
         self.assertContains(response, 'campaign=c2')
         self.assertContains(response, 'id="campaignsCard"')
         self.assertNotContains(response, 'id="campaignSearch"')
+        response = self.client.get(self.creatives_url, {'sort': 'spend'})
+        self.assertEqual(self._ids(response), ['1', '2', '3'])
+        self.assertContains(response, 'All campaigns')
 
     @patch('tickets.services.meta_ads_dashboard.MetaAdsClient')
     def test_pick_narrows_totals_and_creatives(self, mock_client_cls):
         # Ads 1 and 2 share a creative across campaigns; only ad 2 may count here.
         self._mock_campaigns(mock_client_cls, keys={'1': 'video:X', '2': 'video:X'})
-        response = self.client.get(self.url, {'sort': 'spend', 'campaign': 'c2'})
+        response = self.client.get(self.url, {'campaign': 'c2'})
         data = response.context['data']
         self.assertEqual(data['selected_campaign'], {'id': 'c2', 'name': 'Beta & Co', 'status': 'ACTIVE'})
         self.assertEqual(data['totals']['spend'], Decimal('300.00'))
         self.assertEqual(data['totals']['roas'], Decimal('3.00'))
-        self.assertEqual(self._ids(response), ['2', '3'])
-        self.assertEqual(data['creatives'][0]['ad_count'], 1)
         self.assertEqual([c['id'] for c in data['campaign_options']], ['c1', 'c2'])
         self.assertContains(response, 'Beta &amp; Co')
         self.assertNotContains(response, 'id="campaignsCard"')
+        self.assertContains(response, f'href="{self.creatives_url}?range=last_30d&amp;campaign=c2"')
+
+        response = self.client.get(self.creatives_url, {'sort': 'spend', 'campaign': 'c2'})
+        data = response.context['data']
+        self.assertEqual(data['selected_campaign']['id'], 'c2')
+        self.assertEqual(self._ids(response), ['2', '3'])
+        self.assertEqual(data['creatives'][0]['ad_count'], 1)
+        self.assertEqual([c['id'] for c in data['campaign_options']], ['c1', 'c2'])
 
     @patch('tickets.services.meta_ads_dashboard.MetaAdsClient')
     def test_switching_campaign_makes_no_new_insights_calls(self, mock_client_cls):
@@ -2033,15 +2113,15 @@ class MetaAdsCampaignPickerTests(_MetaAdsDashboardFixtures, TestCase):
     @patch('tickets.services.meta_ads_dashboard.MetaAdsClient')
     def test_other_controls_keep_the_campaign(self, mock_client_cls):
         self._mock_campaigns(mock_client_cls)
-        response = self.client.get(self.url, {'sort': 'purchases', 'campaign': 'c2'})
+        response = self.client.get(self.creatives_url, {'sort': 'purchases', 'campaign': 'c2'})
         # Date menu, sort form, and "All campaigns" (which drops it, keeping the sort).
         self.assertContains(response, 'href="?range=last_7d&amp;sort=purchases&amp;campaign=c2"')
         self.assertContains(response, '<input type="hidden" name="campaign" value="c2">', html=True)
         self.assertContains(response, 'href="?range=last_30d&amp;sort=purchases"')
         self.assertIn('campaign=c2', response.context['show_more_query'])
-        lower = self.client.get(self.url, {'sort': 'roas', 'min_spend': '1000', 'campaign': 'c2'})
+        lower = self.client.get(self.creatives_url, {'sort': 'roas', 'min_spend': '1000', 'campaign': 'c2'})
         self.assertContains(lower, 'min_spend=25&amp;group=1&amp;campaign=c2')
-        custom = self.client.get(self.url, {'range': 'custom', 'campaign': 'c2'})
+        custom = self.client.get(self.creatives_url, {'range': 'custom', 'campaign': 'c2'})
         self.assertContains(custom, '<input type="hidden" name="campaign" value="c2">', count=2, html=True)
 
     @patch('tickets.services.meta_ads_dashboard.MetaAdsClient')
@@ -2092,7 +2172,7 @@ class MetaAdsCampaignPickerTests(_MetaAdsDashboardFixtures, TestCase):
         UserProfile.objects.create(user=user, organization=self.org, org_role=role)
         OrganizationMembership.objects.create(user=user, organization=self.org, org_role=role)
         self.client.force_login(user)
-        response = self.client.get(self.url, {'campaign': 'c2', 'sort': 'spend'})
+        response = self.client.get(self.creatives_url, {'campaign': 'c2', 'sort': 'spend'})
         self.assertContains(response, 'id="campaignPicker"')
         self.assertContains(response, '<dt>Purchase value</dt><dd>$300.00</dd>')
         self.assertNotContains(response, '$300.00</div>')  # total spend
@@ -2114,10 +2194,11 @@ class MetaAdsCampaignPickerTests(_MetaAdsDashboardFixtures, TestCase):
                 ad_name=ad_id, campaign_id=campaign, campaign_name=campaign.upper(), currency='USD',
                 spend=Decimal(spend), impressions=100, link_clicks=10,
             )
-        response = self.client.get(self.url, {'campaign': 'c2', 'sort': 'spend'})
+        response = self.client.get(self.url, {'campaign': 'c2'})
         data = response.context['data']
         self.assertEqual(data['source'], 'synced')
         self.assertEqual(data['totals']['spend'], Decimal('200.00'))
-        self.assertEqual(self._ids(response), ['2', '3'])
         self.assertEqual(len(data['campaign_options']), 2)
+        response = self.client.get(self.creatives_url, {'campaign': 'c2', 'sort': 'spend'})
+        self.assertEqual(self._ids(response), ['2', '3'])
         client.get_account_insights.assert_not_called()

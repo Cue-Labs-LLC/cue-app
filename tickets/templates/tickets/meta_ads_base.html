@@ -1,0 +1,191 @@
+{% extends 'tickets/base.html' %}
+{% load tickets_extras %}
+{% comment %}
+Shared layout for the Meta Ads pages (Campaigns, Creatives): header, page tabs,
+date range + campaign picker, refresh, and the error/empty states. Each page
+fills ads_content; links starting with "?" stay on the current page.
+{% endcomment %}
+
+{% block extra_head %}
+<style>
+.ads-status { font-size: .7rem; letter-spacing: .04em; text-transform: uppercase; }
+.ads-range-menu { max-height: 70vh; overflow-y: auto; }
+.campaign-picker-btn { max-width: min(340px, 80vw); }
+.campaign-picker-label { overflow: hidden; text-overflow: ellipsis; }
+.campaign-menu { width: min(380px, 90vw); padding: 0; }
+.campaign-menu-search { padding: .5rem; border-bottom: 1px solid var(--border-light); }
+.campaign-menu-list { max-height: 50vh; overflow-y: auto; padding: .35rem 0; }
+.campaign-menu .dropdown-item { display: flex; align-items: center; justify-content: space-between; gap: .75rem; white-space: normal; }
+.campaign-menu-name { min-width: 0; overflow-wrap: anywhere; }
+.ads-tabs { margin-bottom: 1rem; }
+</style>
+{% block ads_head %}{% endblock %}
+{% endblock %}
+
+{% block content %}
+<div style="max-width: 1200px; margin: 0 auto;">
+<div class="page-header">
+    <div>
+        <h1>Meta Ads</h1>
+        <p class="page-header-subtitle mb-0">
+            {% if connected %}{{ org.meta_ads_account_name|default:org.meta_ads_account_id }} {% if data.selected_campaign %}&middot; {{ data.selected_campaign.name }} {% endif %}&middot; {{ active_range_label }}{% else %}Campaign and creative performance{% endif %}
+        </p>
+    </div>
+</div>
+
+{% if not connected %}
+<div class="card">
+    <div class="card-body">
+        <div class="empty-state">
+            <i class="bi bi-meta"></i>
+            {% if is_ads_analyst %}
+            <p>Meta Ads isn't connected yet. Ask an admin to connect it.</p>
+            {% else %}
+            <p>Connect your Meta ad account to see campaign and creative performance.</p>
+            <a href="{% url 'tickets:meta_ads_settings' %}" class="btn btn-primary">Connect Meta Ads</a>
+            {% endif %}
+        </div>
+    </div>
+</div>
+{% else %}
+
+<nav class="nav nav-tabs ads-tabs" aria-label="Meta Ads views">
+    <a class="nav-link{% if page == 'campaigns' %} active{% endif %}" href="{% url 'tickets:meta_ads_dashboard' %}?{{ shared_query }}"{% if page == 'campaigns' %} aria-current="page"{% endif %}><i class="bi bi-megaphone me-1"></i>Campaigns</a>
+    <a class="nav-link{% if page == 'creatives' %} active{% endif %}" href="{% url 'tickets:meta_ads_creatives' %}?{{ shared_query }}"{% if page == 'creatives' %} aria-current="page"{% endif %}><i class="bi bi-images me-1"></i>Creatives</a>
+</nav>
+
+<div class="window-selector mb-3">
+    <div class="dropdown">
+        <button class="window-selector-btn dropdown-toggle" type="button" data-bs-toggle="dropdown" aria-expanded="false">
+            <i class="bi bi-calendar3"></i> {{ active_range_label }}
+        </button>
+        <ul class="dropdown-menu ads-range-menu">
+            {% for key, label in rolling_ranges %}
+            <li><a class="dropdown-item{% if key == active_range %} active{% endif %}" href="?range={{ key }}{% if page_query %}&amp;{{ page_query }}{% endif %}">{{ label }}</a></li>
+            {% endfor %}
+            <li><hr class="dropdown-divider"></li>
+            {% for key, label in calendar_ranges %}
+            <li><a class="dropdown-item{% if key == active_range %} active{% endif %}" href="?range={{ key }}{% if page_query %}&amp;{{ page_query }}{% endif %}">{{ label }}</a></li>
+            {% endfor %}
+            <li><hr class="dropdown-divider"></li>
+            <li><a class="dropdown-item{% if lifetime_range.0 == active_range %} active{% endif %}" href="?range={{ lifetime_range.0 }}{% if page_query %}&amp;{{ page_query }}{% endif %}">{{ lifetime_range.1 }}</a></li>
+            <li><a class="dropdown-item{% if active_range == 'custom' %} active{% endif %}" href="?{{ custom_range_query }}{% if page_query %}&amp;{{ page_query }}{% endif %}">Custom</a></li>
+        </ul>
+    </div>
+    {% if data.campaign_options or data.selected_campaign %}
+    <div class="dropdown" id="campaignPicker">
+        <button class="window-selector-btn campaign-picker-btn dropdown-toggle" type="button" data-bs-toggle="dropdown" aria-expanded="false" aria-label="Campaign: {% if data.selected_campaign %}{{ data.selected_campaign.name }}{% else %}All campaigns{% endif %}">
+            <i class="bi bi-megaphone"></i> <span class="campaign-picker-label">{% if data.selected_campaign %}{{ data.selected_campaign.name }}{% else %}All campaigns{% endif %}</span>
+        </button>
+        <div class="dropdown-menu campaign-menu">
+            {% if data.campaign_options|length > 8 %}
+            <div class="campaign-menu-search">
+                <input type="search" class="form-control form-control-sm" id="campaignSearch" placeholder="Search campaigns" aria-label="Search campaigns" autocomplete="off">
+            </div>
+            {% endif %}
+            <div class="campaign-menu-list">
+                <a class="dropdown-item{% if not selected_campaign_id %} active{% endif %}" href="?{{ all_campaigns_query }}"{% if not selected_campaign_id %} aria-current="true"{% endif %}>All campaigns</a>
+                {% for c in data.campaign_options %}
+                {% if c.id %}
+                <a class="dropdown-item campaign-option{% if c.id == selected_campaign_id %} active{% endif %}" href="?{{ all_campaigns_query }}&amp;campaign={{ c.id|urlencode:'' }}"{% if c.id == selected_campaign_id %} aria-current="true"{% endif %}>
+                    <span class="campaign-menu-name">{{ c.name }}</span>
+                    {% if c.status %}<span class="badge ads-status {% if c.status == 'ACTIVE' %}bg-success-subtle text-success-emphasis{% else %}bg-secondary-subtle text-secondary-emphasis{% endif %}">{{ c.status|lower }}</span>{% endif %}
+                </a>
+                {% endif %}
+                {% endfor %}
+                <div class="text-muted small px-3 py-2 d-none" id="campaignSearchEmpty">No campaigns match.</div>
+            </div>
+        </div>
+    </div>
+    {% endif %}
+    {% if active_range == 'custom' %}
+    <form class="d-flex flex-wrap align-items-center gap-2" method="get">
+        <input type="hidden" name="range" value="custom">
+        {% for name, value in page_params.items %}<input type="hidden" name="{{ name }}" value="{{ value }}">{% endfor %}
+        <input type="date" name="start" class="form-control form-control-sm" value="{{ range_start }}" max="{{ today_iso }}" style="width:auto" aria-label="Start date">
+        <span class="text-muted small">to</span>
+        <input type="date" name="end" class="form-control form-control-sm" value="{{ range_end }}" max="{{ today_iso }}" style="width:auto" aria-label="End date">
+        <button type="submit" class="btn btn-sm btn-primary">Apply</button>
+    </form>
+    {% endif %}
+    <a href="?{{ range_query }}{% if page_query %}&amp;{{ page_query }}{% endif %}&amp;refresh=1" class="btn btn-sm btn-outline-secondary" title="{% if data.source == 'synced' %}Re-sync recent days from Meta{% else %}Data is cached for 10 minutes{% endif %}">
+        <i class="bi bi-arrow-clockwise"></i> Refresh
+    </a>
+    {% if data.source == 'synced' %}
+    <span class="text-muted small" title="Summed from Cue's synced daily Meta data">
+        <i class="bi bi-database-check me-1"></i>Synced {{ data.synced_at|timesince }} ago
+    </span>
+    {% elif data.source == 'live' %}
+    <span class="text-muted small" title="This range isn't synced yet, so it was loaded live from Meta">
+        <i class="bi bi-broadcast me-1"></i>Live from Meta
+    </span>
+    {% endif %}
+</div>
+
+{% if error and rate_limited %}
+<div class="alert alert-warning">
+    <i class="bi bi-hourglass-split me-2"></i>Meta is limiting how often Cue can pull ad data right now. Wait a few minutes, then try again.
+</div>
+{% elif error %}
+<div class="alert alert-danger d-flex justify-content-between align-items-center gap-3">
+    <div><i class="bi bi-exclamation-triangle me-2"></i>Couldn't load data from Meta: {{ error }}</div>
+    {% if not is_ads_analyst %}
+    <a href="{% url 'tickets:meta_ads_settings' %}" class="btn btn-sm btn-outline-danger flex-shrink-0">Check connection</a>
+    {% endif %}
+</div>
+{% elif not data.campaigns %}
+<div class="card">
+    <div class="card-body">
+        <div class="empty-state">
+            <i class="bi bi-megaphone"></i>
+            {% if data.selected_campaign %}
+            <p>{{ data.selected_campaign.name }} had no ads in this period.</p>
+            <a href="?{{ all_campaigns_query }}" class="btn btn-outline-secondary">View all campaigns</a>
+            <a href="?range=maximum&amp;{{ page_query }}" class="btn btn-outline-secondary">View lifetime</a>
+            {% else %}
+            <p>No ads delivered in this period.</p>
+            <a href="?range=maximum" class="btn btn-outline-secondary">View lifetime</a>
+            {% endif %}
+        </div>
+    </div>
+</div>
+{% else %}
+{% if data.stale_fetched_at %}
+<div class="alert alert-warning">
+    <i class="bi bi-hourglass-split me-2"></i>Meta is limiting how often Cue can pull ad data right now, so this is data from {{ data.stale_fetched_at|timesince }} ago. Try Refresh in a few minutes.
+</div>
+{% endif %}
+{% block ads_content %}{% endblock %}
+{% endif %}
+{% endif %}
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+    // Campaign picker: filter the list as you type.
+    var search = document.getElementById('campaignSearch');
+    if (search) {
+        var options = Array.prototype.slice.call(document.querySelectorAll('.campaign-option'));
+        var noMatch = document.getElementById('campaignSearchEmpty');
+        var filterOptions = function () {
+            var term = search.value.trim().toLowerCase();
+            var shown = 0;
+            options.forEach(function (option) {
+                var name = option.querySelector('.campaign-menu-name').textContent.toLowerCase();
+                var match = name.indexOf(term) !== -1;
+                option.classList.toggle('d-none', !match);
+                if (match) shown += 1;
+            });
+            noMatch.classList.toggle('d-none', shown > 0);
+        };
+        search.addEventListener('input', filterOptions);
+        var picker = document.getElementById('campaignPicker');
+        picker.addEventListener('shown.bs.dropdown', function () { search.focus(); });
+        picker.addEventListener('hidden.bs.dropdown', function () { search.value = ''; filterOptions(); });
+    }
+});
+</script>
+{% block ads_js %}{% endblock %}
+{% endblock %}

@@ -135,6 +135,7 @@ urlpatterns = [
     path('analytics/market-demand/', views.market_demand, name='market_demand'),
     path('analytics/profitability/', views.profitability_overview, name='profitability_overview'),
     path('analytics/meta-ads/', meta_ads_views.meta_ads_dashboard, name='meta_ads_dashboard'),
+    path('analytics/meta-ads/creatives/', meta_ads_views.meta_ads_creatives, name='meta_ads_creatives'),
     path('analytics/instagram/', instagram_views.instagram_content_insights, name='instagram_content_insights'),
     path('analytics/instagram/posts/<str:media_id>/', instagram_views.instagram_post_detail, name='instagram_post_detail'),
     path('analytics/instagram/posts/<str:media_id>/events/', instagram_views.instagram_post_event_link, name='instagram_post_event_link'),

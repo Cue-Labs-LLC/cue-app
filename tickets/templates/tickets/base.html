@@ -106,12 +106,20 @@
 
             <div class="sidebar-section">
                 <ul class="sidebar-nav">
+                    {% if is_organizer and is_ads_analyst %}
                     <li>
-                        {% if is_organizer and is_ads_analyst %}
-                        <a href="{% url 'tickets:meta_ads_dashboard' %}" class="sidebar-link{% if '/analytics/meta-ads/' in request.path %} active{% endif %}">
-                            <i class="bi bi-meta"></i> Meta Ads
+                        <a href="{% url 'tickets:meta_ads_dashboard' %}" class="sidebar-link{% if '/analytics/meta-ads/' in request.path and '/analytics/meta-ads/creatives/' not in request.path %} active{% endif %}">
+                            <i class="bi bi-megaphone"></i> Ad Campaigns
                         </a>
-                        {% elif is_organizer %}
+                    </li>
+                    <li>
+                        <a href="{% url 'tickets:meta_ads_creatives' %}" class="sidebar-link{% if '/analytics/meta-ads/creatives/' in request.path %} active{% endif %}">
+                            <i class="bi bi-images"></i> Ad Creatives
+                        </a>
+                    </li>
+                    {% else %}
+                    <li>
+                        {% if is_organizer %}
                         <a href="{% url 'tickets:home' %}" class="sidebar-link{% if '/dashboard/' in request.path %} active{% endif %}">
                             <i class="bi bi-grid-1x2"></i> Dashboard
                         </a>
@@ -121,6 +129,7 @@
                         </a>
                         {% endif %}
                     </li>
+                    {% endif %}
                 </ul>
             </div>
 

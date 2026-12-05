@@ -1,13 +1,13 @@
-{% extends 'tickets/base.html' %}
+{% extends 'tickets/meta_ads_base.html' %}
 {% load tickets_extras %}
 
-{% block title %}Meta Ads{% endblock %}
+{% block title %}Creatives - Meta Ads{% endblock %}
 
-{% block extra_head %}
+{% block ads_head %}
 <style>
-.ads-status { font-size: .7rem; letter-spacing: .04em; text-transform: uppercase; }
-.ads-table td, .ads-table th { white-space: nowrap; }
-.ads-table td:first-child { white-space: normal; min-width: 220px; }
+.creative-controls .form-select { width: auto; }
+.creative-controls .input-group-text { font-size: .75rem; }
+.creative-controls .form-check-label { white-space: nowrap; }
 .creative-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 1rem; }
 .creative-card { border: 1px solid var(--border); border-radius: 10px; overflow: hidden; background: var(--bg-surface); display: flex; flex-direction: column; position: relative; transition: border-color .15s, transform .15s, box-shadow .15s; }
 .creative-card:hover { border-color: var(--text-tertiary); transform: translateY(-2px); box-shadow: 0 6px 18px rgba(0,0,0,.08); }
@@ -24,17 +24,6 @@
 .creative-metrics dt { font-size: .68rem; font-weight: 500; color: var(--text-secondary); text-transform: uppercase; letter-spacing: .04em; }
 .creative-metrics dd { margin: 0; font-weight: 600; font-variant-numeric: tabular-nums; }
 
-.ads-range-menu { max-height: 70vh; overflow-y: auto; }
-.campaign-picker-btn { max-width: min(340px, 80vw); }
-.campaign-picker-label { overflow: hidden; text-overflow: ellipsis; }
-.campaign-menu { width: min(380px, 90vw); padding: 0; }
-.campaign-menu-search { padding: .5rem; border-bottom: 1px solid var(--border-light); }
-.campaign-menu-list { max-height: 50vh; overflow-y: auto; padding: .35rem 0; }
-.campaign-menu .dropdown-item { display: flex; align-items: center; justify-content: space-between; gap: .75rem; white-space: normal; }
-.campaign-menu-name { min-width: 0; overflow-wrap: anywhere; }
-.creative-controls .form-select { width: auto; }
-.creative-controls .input-group-text { font-size: .75rem; }
-.creative-controls .form-check-label { white-space: nowrap; }
 .creative-group-badge { position: absolute; bottom: .5rem; left: .5rem; background: rgba(0,0,0,.7); color: #fff; font-size: .72rem; font-weight: 600; padding: .15rem .5rem; border-radius: 6px; display: inline-flex; align-items: center; gap: .3rem; }
 
 /* Detail side panel */
@@ -77,231 +66,8 @@
 </style>
 {% endblock %}
 
-{% block content %}
-<div style="max-width: 1200px; margin: 0 auto;">
-<div class="page-header">
-    <div>
-        <h1>Meta Ads</h1>
-        <p class="page-header-subtitle mb-0">
-            {% if connected %}{{ org.meta_ads_account_name|default:org.meta_ads_account_id }} {% if data.selected_campaign %}&middot; {{ data.selected_campaign.name }} {% endif %}&middot; {{ active_range_label }}{% else %}Campaign and creative performance{% endif %}
-        </p>
-    </div>
-</div>
-
-{% if not connected %}
-<div class="card">
-    <div class="card-body">
-        <div class="empty-state">
-            <i class="bi bi-meta"></i>
-            {% if is_ads_analyst %}
-            <p>Meta Ads isn't connected yet. Ask an admin to connect it.</p>
-            {% else %}
-            <p>Connect your Meta ad account to see campaign and creative performance.</p>
-            <a href="{% url 'tickets:meta_ads_settings' %}" class="btn btn-primary">Connect Meta Ads</a>
-            {% endif %}
-        </div>
-    </div>
-</div>
-{% else %}
-
-<div class="window-selector mb-3">
-    <div class="dropdown">
-        <button class="window-selector-btn dropdown-toggle" type="button" data-bs-toggle="dropdown" aria-expanded="false">
-            <i class="bi bi-calendar3"></i> {{ active_range_label }}
-        </button>
-        <ul class="dropdown-menu ads-range-menu">
-            {% for key, label in rolling_ranges %}
-            <li><a class="dropdown-item{% if key == active_range %} active{% endif %}" href="?range={{ key }}{% if creative_query %}&amp;{{ creative_query }}{% endif %}">{{ label }}</a></li>
-            {% endfor %}
-            <li><hr class="dropdown-divider"></li>
-            {% for key, label in calendar_ranges %}
-            <li><a class="dropdown-item{% if key == active_range %} active{% endif %}" href="?range={{ key }}{% if creative_query %}&amp;{{ creative_query }}{% endif %}">{{ label }}</a></li>
-            {% endfor %}
-            <li><hr class="dropdown-divider"></li>
-            <li><a class="dropdown-item{% if lifetime_range.0 == active_range %} active{% endif %}" href="?range={{ lifetime_range.0 }}{% if creative_query %}&amp;{{ creative_query }}{% endif %}">{{ lifetime_range.1 }}</a></li>
-            <li><a class="dropdown-item{% if active_range == 'custom' %} active{% endif %}" href="?{{ custom_range_query }}{% if creative_query %}&amp;{{ creative_query }}{% endif %}">Custom</a></li>
-        </ul>
-    </div>
-    {% if data.campaign_options or data.selected_campaign %}
-    <div class="dropdown" id="campaignPicker">
-        <button class="window-selector-btn campaign-picker-btn dropdown-toggle" type="button" data-bs-toggle="dropdown" aria-expanded="false" aria-label="Campaign: {% if data.selected_campaign %}{{ data.selected_campaign.name }}{% else %}All campaigns{% endif %}">
-            <i class="bi bi-megaphone"></i> <span class="campaign-picker-label">{% if data.selected_campaign %}{{ data.selected_campaign.name }}{% else %}All campaigns{% endif %}</span>
-        </button>
-        <div class="dropdown-menu campaign-menu">
-            {% if data.campaign_options|length > 8 %}
-            <div class="campaign-menu-search">
-                <input type="search" class="form-control form-control-sm" id="campaignSearch" placeholder="Search campaigns" aria-label="Search campaigns" autocomplete="off">
-            </div>
-            {% endif %}
-            <div class="campaign-menu-list">
-                <a class="dropdown-item{% if not selected_campaign_id %} active{% endif %}" href="?{{ all_campaigns_query }}"{% if not selected_campaign_id %} aria-current="true"{% endif %}>All campaigns</a>
-                {% for c in data.campaign_options %}
-                {% if c.id %}
-                <a class="dropdown-item campaign-option{% if c.id == selected_campaign_id %} active{% endif %}" href="?{{ all_campaigns_query }}&amp;campaign={{ c.id|urlencode:'' }}"{% if c.id == selected_campaign_id %} aria-current="true"{% endif %}>
-                    <span class="campaign-menu-name">{{ c.name }}</span>
-                    {% if c.status %}<span class="badge ads-status {% if c.status == 'ACTIVE' %}bg-success-subtle text-success-emphasis{% else %}bg-secondary-subtle text-secondary-emphasis{% endif %}">{{ c.status|lower }}</span>{% endif %}
-                </a>
-                {% endif %}
-                {% endfor %}
-                <div class="text-muted small px-3 py-2 d-none" id="campaignSearchEmpty">No campaigns match.</div>
-            </div>
-        </div>
-    </div>
-    {% endif %}
-    {% if active_range == 'custom' %}
-    <form class="d-flex flex-wrap align-items-center gap-2" method="get">
-        <input type="hidden" name="range" value="custom">
-        {% for name, value in creative_params.items %}<input type="hidden" name="{{ name }}" value="{{ value }}">{% endfor %}
-        <input type="date" name="start" class="form-control form-control-sm" value="{{ range_start }}" max="{{ today_iso }}" style="width:auto" aria-label="Start date">
-        <span class="text-muted small">to</span>
-        <input type="date" name="end" class="form-control form-control-sm" value="{{ range_end }}" max="{{ today_iso }}" style="width:auto" aria-label="End date">
-        <button type="submit" class="btn btn-sm btn-primary">Apply</button>
-    </form>
-    {% endif %}
-    <a href="?{{ range_query }}{% if creative_query %}&amp;{{ creative_query }}{% endif %}&amp;refresh=1" class="btn btn-sm btn-outline-secondary" title="{% if data.source == 'synced' %}Re-sync recent days from Meta{% else %}Data is cached for 10 minutes{% endif %}">
-        <i class="bi bi-arrow-clockwise"></i> Refresh
-    </a>
-    {% if data.source == 'synced' %}
-    <span class="text-muted small" title="Summed from Cue's synced daily Meta data">
-        <i class="bi bi-database-check me-1"></i>Synced {{ data.synced_at|timesince }} ago
-    </span>
-    {% elif data.source == 'live' %}
-    <span class="text-muted small" title="This range isn't synced yet, so it was loaded live from Meta">
-        <i class="bi bi-broadcast me-1"></i>Live from Meta
-    </span>
-    {% endif %}
-</div>
-
-{% if error and rate_limited %}
-<div class="alert alert-warning">
-    <i class="bi bi-hourglass-split me-2"></i>Meta is limiting how often Cue can pull ad data right now. Wait a few minutes, then try again.
-</div>
-{% elif error %}
-<div class="alert alert-danger d-flex justify-content-between align-items-center gap-3">
-    <div><i class="bi bi-exclamation-triangle me-2"></i>Couldn't load data from Meta: {{ error }}</div>
-    {% if not is_ads_analyst %}
-    <a href="{% url 'tickets:meta_ads_settings' %}" class="btn btn-sm btn-outline-danger flex-shrink-0">Check connection</a>
-    {% endif %}
-</div>
-{% elif not data.campaigns %}
-<div class="card">
-    <div class="card-body">
-        <div class="empty-state">
-            <i class="bi bi-megaphone"></i>
-            {% if data.selected_campaign %}
-            <p>{{ data.selected_campaign.name }} had no ads in this period.</p>
-            <a href="?{{ all_campaigns_query }}" class="btn btn-outline-secondary">View all campaigns</a>
-            <a href="?range=maximum&amp;{{ creative_query }}" class="btn btn-outline-secondary">View lifetime</a>
-            {% else %}
-            <p>No ads delivered in this period.</p>
-            <a href="?range=maximum" class="btn btn-outline-secondary">View lifetime</a>
-            {% endif %}
-        </div>
-    </div>
-</div>
-{% else %}
-{% if data.stale_fetched_at %}
-<div class="alert alert-warning">
-    <i class="bi bi-hourglass-split me-2"></i>Meta is limiting how often Cue can pull ad data right now, so this is data from {{ data.stale_fetched_at|timesince }} ago. Try Refresh in a few minutes.
-</div>
-{% endif %}
-{% with t=data.totals cur=data.currency_prefix %}
-<div class="row g-3 mb-4">
-    <div class="col-6 col-lg-3">
-        <div class="stat-card stat-card--accent">
-            {% if show_spend %}
-            <div class="stat-label">Spend</div>
-            <div class="stat-value">{{ cur }}{{ t.spend|currency }}</div>
-            <div class="text-muted small mt-1">{{ t.impressions|intcomma }} impressions</div>
-            {% else %}
-            <div class="stat-label">Impressions</div>
-            <div class="stat-value">{{ t.impressions|intcomma }}</div>
-            <div class="text-muted small mt-1">Times ads were shown</div>
-            {% endif %}
-        </div>
-    </div>
-    <div class="col-6 col-lg-3">
-        <div class="stat-card stat-card--success">
-            <div class="stat-label">Purchases</div>
-            <div class="stat-value">{% if t.purchases is None %}&mdash;{% else %}{{ t.purchases|intcomma }}{% endif %}</div>
-            <div class="text-muted small mt-1">{% if t.cost_per_purchase %}{{ cur }}{{ t.cost_per_purchase|currency }} per purchase{% else %}No cost per purchase{% endif %}</div>
-        </div>
-    </div>
-    <div class="col-6 col-lg-3">
-        <div class="stat-card stat-card--success">
-            <div class="stat-label">ROAS</div>
-            <div class="stat-value">{% if t.roas is None %}&mdash;{% else %}{{ t.roas }}x{% endif %}</div>
-            <div class="text-muted small mt-1">{% if t.purchase_value is None %}No purchase value reported{% else %}{{ cur }}{{ t.purchase_value|currency }} purchase value{% endif %}</div>
-        </div>
-    </div>
-    <div class="col-6 col-lg-3">
-        <div class="stat-card stat-card--info">
-            <div class="stat-label">Link CTR</div>
-            <div class="stat-value">{% if t.ctr is None %}&mdash;{% else %}{{ t.ctr }}%{% endif %}</div>
-            <div class="text-muted small mt-1">{{ t.link_clicks|intcomma }} clicks{% if t.cpc %} &middot; {{ cur }}{{ t.cpc|currency }} CPC{% endif %}</div>
-        </div>
-    </div>
-</div>
-
-{# One campaign's numbers are already in the boxes above, so skip the table. #}
-{% if not data.selected_campaign %}
-<div class="card mb-4" id="campaignsCard" data-preview-count="{{ campaigns_preview_count }}">
-    <div class="card-header d-flex flex-wrap justify-content-between align-items-center gap-2">
-        <div>
-            <h5 class="mb-0">Campaigns</h5>
-            <span class="text-muted small" id="campaignsCount">{{ data.campaigns|length }} campaign{{ data.campaigns|length|pluralize }} with spend, by spend</span>
-        </div>
-        <div class="form-check form-switch mb-0">
-            <input class="form-check-input" type="checkbox" role="switch" id="campaignsActiveOnly">
-            <label class="form-check-label small" for="campaignsActiveOnly">Active only</label>
-        </div>
-    </div>
-    <div class="card-body p-0">
-        <div class="table-responsive">
-            <table class="table table-hover ads-table mb-0">
-                <thead>
-                    <tr>
-                        <th>Campaign</th>
-                        {% if show_spend %}<th class="text-end">Spend</th>{% endif %}
-                        <th class="text-end">Impressions</th>
-                        <th class="text-end">Link clicks</th>
-                        <th class="text-end">CTR</th>
-                        <th class="text-end">CPC</th>
-                        <th class="text-end">Purchases</th>
-                        <th class="text-end">Cost / purchase</th>
-                        <th class="text-end">ROAS</th>
-                    </tr>
-                </thead>
-                <tbody>
-                    {% for c in data.campaigns %}
-                    <tr class="campaign-row{% if forloop.counter > campaigns_preview_count %} d-none{% endif %}" data-status="{{ c.status }}">
-                        <td>
-                            {{ c.name }}
-                            {% if c.status %}<span class="badge ads-status ms-1 {% if c.status == 'ACTIVE' %}bg-success-subtle text-success-emphasis{% else %}bg-secondary-subtle text-secondary-emphasis{% endif %}">{{ c.status|lower }}</span>{% endif %}
-                        </td>
-                        {% if show_spend %}<td class="text-end">{{ cur }}{{ c.spend|currency }}</td>{% endif %}
-                        <td class="text-end">{{ c.impressions|intcomma }}</td>
-                        <td class="text-end">{{ c.link_clicks|intcomma }}</td>
-                        <td class="text-end">{% if c.ctr is None %}&mdash;{% else %}{{ c.ctr }}%{% endif %}</td>
-                        <td class="text-end">{% if c.cpc is None %}&mdash;{% else %}{{ cur }}{{ c.cpc|currency }}{% endif %}</td>
-                        <td class="text-end">{% if c.purchases is None %}&mdash;{% else %}{{ c.purchases|intcomma }}{% endif %}</td>
-                        <td class="text-end">{% if c.cost_per_purchase is None %}&mdash;{% else %}{{ cur }}{{ c.cost_per_purchase|currency }}{% endif %}</td>
-                        <td class="text-end">{% if c.roas is None %}&mdash;{% else %}{{ c.roas }}x{% endif %}</td>
-                    </tr>
-                    {% endfor %}
-                    <tr class="d-none" id="campaignsEmpty"><td colspan="{% if show_spend %}9{% else %}8{% endif %}" class="text-center text-muted py-4">No active campaigns spent in this period.</td></tr>
-                </tbody>
-            </table>
-        </div>
-        {% if data.campaigns|length > campaigns_preview_count %}
-        <div class="text-center border-top py-2">
-            <button type="button" class="btn btn-sm btn-link text-decoration-none" id="campaignsToggle" aria-expanded="false">Show all {{ data.campaigns|length }} campaigns</button>
-        </div>
-        {% endif %}
-    </div>
-</div>
-{% endif %}
-
+{% block ads_content %}
+{% with cur=data.currency_prefix %}
 <div class="card mb-4">
     <div class="card-header d-flex flex-wrap justify-content-between align-items-center gap-2">
         <div>
@@ -491,67 +257,11 @@
     <div class="offcanvas-body" id="creativePanelBody"></div>
 </div>
 {% endwith %}
-{% endif %}
-{% endif %}
-</div>
 {% endblock %}
 
-{% block extra_js %}
+{% block ads_js %}
 <script>
 document.addEventListener('DOMContentLoaded', function () {
-    // Campaigns: show the top N by spend, with "Show all" and "Active only".
-    // All rows are already rendered; this only toggles visibility.
-    var campaignsCard = document.getElementById('campaignsCard');
-    if (campaignsCard) {
-        var previewCount = parseInt(campaignsCard.dataset.previewCount, 10);
-        var rows = Array.prototype.slice.call(campaignsCard.querySelectorAll('.campaign-row'));
-        var toggle = document.getElementById('campaignsToggle');
-        var activeOnly = document.getElementById('campaignsActiveOnly');
-        var emptyRow = document.getElementById('campaignsEmpty');
-        var countLabel = document.getElementById('campaignsCount');
-        var expanded = false;
-        var renderCampaigns = function () {
-            var matching = 0;
-            rows.forEach(function (row) {
-                var matches = !activeOnly.checked || row.dataset.status === 'ACTIVE';
-                if (matches) matching += 1;
-                row.classList.toggle('d-none', !matches || (!expanded && matching > previewCount));
-            });
-            emptyRow.classList.toggle('d-none', matching > 0);
-            var noun = activeOnly.checked ? ' active campaign' : ' campaign';
-            countLabel.textContent = matching + noun + (matching === 1 ? '' : 's') + ' with spend, by spend';
-            if (toggle) {
-                toggle.parentElement.classList.toggle('d-none', matching <= previewCount);
-                toggle.textContent = expanded ? 'Show top ' + previewCount : 'Show all ' + matching + noun + 's';
-                toggle.setAttribute('aria-expanded', expanded ? 'true' : 'false');
-            }
-        };
-        if (toggle) toggle.addEventListener('click', function () { expanded = !expanded; renderCampaigns(); });
-        activeOnly.addEventListener('change', renderCampaigns);
-    }
-
-    // Campaign picker: filter the list as you type.
-    var search = document.getElementById('campaignSearch');
-    if (search) {
-        var options = Array.prototype.slice.call(document.querySelectorAll('.campaign-option'));
-        var noMatch = document.getElementById('campaignSearchEmpty');
-        var filterOptions = function () {
-            var term = search.value.trim().toLowerCase();
-            var shown = 0;
-            options.forEach(function (option) {
-                var name = option.querySelector('.campaign-menu-name').textContent.toLowerCase();
-                var match = name.indexOf(term) !== -1;
-                option.classList.toggle('d-none', !match);
-                if (match) shown += 1;
-            });
-            noMatch.classList.toggle('d-none', shown > 0);
-        };
-        search.addEventListener('input', filterOptions);
-        var picker = document.getElementById('campaignPicker');
-        picker.addEventListener('shown.bs.dropdown', function () { search.focus(); });
-        picker.addEventListener('hidden.bs.dropdown', function () { search.value = ''; filterOptions(); });
-    }
-
     var panel = document.getElementById('creativePanel');
     if (!panel) return;
     // .content's fade-in animation leaves a transform on this page's wrapper,

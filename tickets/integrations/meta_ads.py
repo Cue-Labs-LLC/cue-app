@@ -560,7 +560,27 @@ def _resolve_ads_date_range(request):
 @require_ads_access
 @require_http_methods(["GET"])
 def meta_ads_dashboard(request):
-    """Campaign and creative performance for the org's connected Meta ad account."""
+    """Campaign performance for the org's connected Meta ad account."""
+    return _meta_ads_page(request, 'campaigns')
+
+
+@login_required
+@require_org
+@require_ads_access
+@require_http_methods(["GET"])
+def meta_ads_creatives(request):
+    """Ranked creative performance for the org's connected Meta ad account."""
+    return _meta_ads_page(request, 'creatives')
+
+
+def _meta_ads_page(request, page):
+    """Render the Campaigns or Creatives Meta Ads page.
+
+    Both share the date range, campaign picker, and refresh controls (and the
+    cached Insights pull); only the creatives page reads the creative controls.
+    """
+    from datetime import date, timedelta
+
     from ..services.meta_ads_dashboard import (
         CREATIVE_SORTS,
         DEFAULT_CREATIVE_SORT,
@@ -574,6 +594,7 @@ def meta_ads_dashboard(request):
     )
     from ..views import WINDOW_CHOICES
 
+    creatives_page = page == 'creatives'
     org = get_organization(request)
     date_range = _resolve_ads_date_range(request)
     calculator = MetaAdsDashboardCalculator(
@@ -599,31 +620,36 @@ def meta_ads_dashboard(request):
         messages.info(request, 'Syncing the latest numbers from Meta. Reload in a minute to see them.')
     if connected:
         try:
-            data = calculator.calculate(refresh=refresh)
+            data = calculator.calculate(refresh=refresh, include_creatives=creatives_page)
         except MetaAdsAPIError as exc:
             error = str(exc)
             rate_limited = exc.is_rate_limited
 
-    # Query-string fragments so the date and creative controls preserve each other.
+    # Query-string fragments so the date, campaign, and creative controls
+    # preserve each other.
     range_params = {'range': date_range.key}
     if date_range.key == 'custom':
         range_params.update(start=date_range.since.isoformat(), end=date_range.until.isoformat())
-    # Only non-default settings go in links, to keep URLs short.
-    creative_params = {}
-    if calculator.sort != DEFAULT_CREATIVE_SORT:
-        creative_params['sort'] = calculator.sort
-    if calculator.sort != 'spend' and calculator.min_spend != DEFAULT_MIN_SPEND:
-        creative_params['min_spend'] = calculator.min_spend
-    if calculator.group != DEFAULT_GROUP_CREATIVES:
-        creative_params['group'] = '1' if calculator.group else '0'
+    # The page's own settings besides the range. Only non-default settings go
+    # in links, to keep URLs short.
+    page_params = {}
+    if creatives_page:
+        if calculator.sort != DEFAULT_CREATIVE_SORT:
+            page_params['sort'] = calculator.sort
+        if calculator.sort != 'spend' and calculator.min_spend != DEFAULT_MIN_SPEND:
+            page_params['min_spend'] = calculator.min_spend
+        if calculator.group != DEFAULT_GROUP_CREATIVES:
+            page_params['group'] = '1' if calculator.group else '0'
     # What the picker's own links keep: everything except the current campaign.
-    all_campaigns_query = urlencode({**range_params, **creative_params})
+    all_campaigns_query = urlencode({**range_params, **page_params})
+    # The tabs carry the range and campaign across pages.
+    shared_params = dict(range_params)
     if calculator.campaign_id:
-        creative_params['campaign'] = calculator.campaign_id
+        page_params['campaign'] = calculator.campaign_id
+        shared_params['campaign'] = calculator.campaign_id
 
     # "Custom" opens on the last 30 days, ready to adjust (an open-ended custom
     # range would mean pulling ~3 years of Insights).
-    from datetime import date, timedelta
     today = date.today()
     custom_range_query = urlencode({
         'range': 'custom',
@@ -631,7 +657,8 @@ def meta_ads_dashboard(request):
         'end': today.isoformat(),
     })
 
-    return render(request, 'tickets/meta_ads_dashboard.html', {
+    context = {
+        'page': page,
         'connected': connected,
         'data': data,
         # Ads Analysts see performance but not how much the org spent.
@@ -649,6 +676,17 @@ def meta_ads_dashboard(request):
         'range_end': date_range.until.isoformat() if date_range.until else '',
         'range_params': range_params,
         'range_query': urlencode(range_params),
+        'page_params': page_params,
+        'page_query': urlencode(page_params),
+        'shared_query': urlencode(shared_params),
+        'all_campaigns_query': all_campaigns_query,
+        'selected_campaign_id': calculator.campaign_id,
+    }
+    if not creatives_page:
+        context['campaigns_preview_count'] = 20
+        return render(request, 'tickets/meta_ads_campaigns.html', context)
+
+    context.update({
         'creative_sorts': CREATIVE_SORTS,
         'active_sort': calculator.sort,
         'active_sort_label': calculator.sort_label,
@@ -656,17 +694,13 @@ def meta_ads_dashboard(request):
         'active_min_spend': calculator.min_spend if calculator.sort != 'spend' else DEFAULT_MIN_SPEND,
         'min_spend_applied': calculator.min_spend,
         'group_creatives': calculator.group,
-        'creative_params': creative_params,
-        'all_campaigns_query': all_campaigns_query,
-        'selected_campaign_id': calculator.campaign_id,
-        'creative_query': urlencode(creative_params),
         # "Show more" adds a page of cards; it isn't carried by other links, so
         # changing range/sort/grouping starts back at the first page.
         'show_more_query': urlencode({
-            **range_params, **creative_params, 'shown': calculator.shown + CREATIVES_PAGE_SIZE,
+            **range_params, **page_params, 'shown': calculator.shown + CREATIVES_PAGE_SIZE,
         }),
-        'campaigns_preview_count': 20,
     })
+    return render(request, 'tickets/meta_ads_creatives.html', context)
 
 
 @login_required
