@@ -9,6 +9,19 @@
 .ads-table td:first-child { white-space: normal; min-width: 220px; }
 .campaign-link { color: inherit; text-decoration: none; }
 .campaign-link:hover, .campaign-link:focus-visible { text-decoration: underline; }
+.campaign-row { cursor: pointer; }
+.campaign-row:hover td { background-color: var(--bs-table-hover-bg); }
+.campaign-row td { transition: background-color .12s; }
+.campaign-row-active td { background-color: var(--bs-primary-bg-subtle) !important; }
+.campaign-creatives-btn { opacity: 0; transition: opacity .12s; font-size: .75rem; padding: 1px 6px; }
+.campaign-row:hover .campaign-creatives-btn,
+.campaign-row-active .campaign-creatives-btn { opacity: 1; }
+/* Sidebar */
+#campaignSidebar { width: min(440px, 100vw); }
+.sidebar-metric { background: var(--bs-tertiary-bg); border-radius: .5rem; padding: .75rem 1rem; }
+.sidebar-metric-label { font-size: .72rem; letter-spacing: .04em; text-transform: uppercase; color: var(--bs-secondary-color); margin-bottom: .2rem; }
+.sidebar-metric-value { font-size: 1.25rem; font-weight: 600; line-height: 1.1; }
+.sidebar-metric-sub { font-size: .78rem; color: var(--bs-secondary-color); margin-top: .15rem; }
 </style>
 {% endblock %}
 
@@ -88,10 +101,28 @@
                 </thead>
                 <tbody>
                     {% for c in data.campaigns %}
-                    <tr class="campaign-row{% if forloop.counter > campaigns_preview_count %} d-none{% endif %}" data-status="{{ c.status }}">
+                    <tr class="campaign-row{% if forloop.counter > campaigns_preview_count %} d-none{% endif %}"
+                        data-status="{{ c.status }}"
+                        data-cid="{{ c.id }}"
+                        data-cname="{{ c.name }}"
+                        data-spend="{{ c.spend }}"
+                        data-impressions="{{ c.impressions }}"
+                        data-link-clicks="{{ c.link_clicks }}"
+                        data-ctr="{{ c.ctr|default:'' }}"
+                        data-cpc="{{ c.cpc|default:'' }}"
+                        data-cpm="{{ c.cpm|default:'' }}"
+                        data-purchases="{{ c.purchases|default:'' }}"
+                        data-purchase-value="{{ c.purchase_value|default:'' }}"
+                        data-cost-per-purchase="{{ c.cost_per_purchase|default:'' }}"
+                        data-roas="{{ c.roas|default:'' }}"
+                        data-results="{{ c.results|default:'' }}"
+                        data-cost-per-result="{{ c.cost_per_result|default:'' }}">
                         <td>
-                            {% if c.id %}<a class="campaign-link" href="{% url 'tickets:meta_ads_creatives' %}?{{ range_query }}&amp;campaign={{ c.id|urlencode:'' }}" title="View this campaign's creatives">{{ c.name }}</a>{% else %}{{ c.name }}{% endif %}
-                            {% if c.status %}<span class="badge ads-status ms-1 {% if c.status == 'ACTIVE' %}bg-success-subtle text-success-emphasis{% else %}bg-secondary-subtle text-secondary-emphasis{% endif %}">{{ c.status|lower }}</span>{% endif %}
+                            <div class="d-flex align-items-center gap-2">
+                                <span class="campaign-name-text">{{ c.name }}</span>
+                                {% if c.status %}<span class="badge ads-status {% if c.status == 'ACTIVE' %}bg-success-subtle text-success-emphasis{% else %}bg-secondary-subtle text-secondary-emphasis{% endif %}">{{ c.status|lower }}</span>{% endif %}
+                                {% if c.id %}<a class="btn btn-outline-secondary campaign-creatives-btn" href="{% url 'tickets:meta_ads_creatives' %}?{{ range_query }}&amp;campaign={{ c.id|urlencode:'' }}" title="View creatives" onclick="event.stopPropagation()"><i class="bi bi-images"></i></a>{% endif %}
+                            </div>
                         </td>
                         {% if show_spend %}<td class="text-end">{{ cur }}{{ c.spend|currency }}</td>{% endif %}
                         <td class="text-end">{{ c.impressions|intcomma }}</td>
@@ -116,13 +147,30 @@
 </div>
 {% endif %}
 {% endwith %}
+
+{# Campaign detail sidebar #}
+<div class="offcanvas offcanvas-end" tabindex="-1" id="campaignSidebar" aria-labelledby="campaignSidebarLabel">
+    <div class="offcanvas-header border-bottom">
+        <div class="me-3 overflow-hidden">
+            <h5 class="offcanvas-title mb-1 text-truncate" id="campaignSidebarLabel" title=""></h5>
+            <span id="sidebarStatus" class="badge ads-status"></span>
+        </div>
+        <button type="button" class="btn-close flex-shrink-0" data-bs-dismiss="offcanvas" aria-label="Close"></button>
+    </div>
+    <div class="offcanvas-body">
+        <div class="row g-2" id="sidebarMetrics"></div>
+        <div class="d-flex flex-column gap-2 mt-4" id="sidebarActions"></div>
+    </div>
+</div>
 {% endblock %}
 
 {% block ads_js %}
 <script>
 document.addEventListener('DOMContentLoaded', function () {
-    // Campaigns: show the top N by spend, with "Show all" and "Active only".
-    // All rows are already rendered; this only toggles visibility.
+    var showSpend = {{ show_spend|yesno:'true,false' }};
+    var cur = '{{ data.currency_prefix }}';
+
+    // Campaign list filtering + show-all toggle
     var campaignsCard = document.getElementById('campaignsCard');
     if (campaignsCard) {
         var previewCount = parseInt(campaignsCard.dataset.previewCount, 10);
@@ -151,6 +199,105 @@ document.addEventListener('DOMContentLoaded', function () {
         if (toggle) toggle.addEventListener('click', function () { expanded = !expanded; renderCampaigns(); });
         activeOnly.addEventListener('change', renderCampaigns);
     }
+
+    // Campaign detail sidebar
+    var sidebar = document.getElementById('campaignSidebar');
+    if (!sidebar) return;
+    var bsSidebar = new bootstrap.Offcanvas(sidebar);
+    var activeRow = null;
+
+    function fmt(val, prefix, suffix) {
+        if (val === '' || val === null || val === undefined) return '—';
+        var n = parseFloat(val);
+        if (isNaN(n)) return '—';
+        return (prefix || '') + n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + (suffix || '');
+    }
+    function fmtInt(val) {
+        if (val === '' || val === null) return '—';
+        var n = parseInt(val, 10);
+        return isNaN(n) ? '—' : n.toLocaleString('en-US');
+    }
+    function metric(label, value, sub) {
+        return '<div class="col-6"><div class="sidebar-metric"><div class="sidebar-metric-label">' + label + '</div>'
+            + '<div class="sidebar-metric-value">' + value + '</div>'
+            + (sub ? '<div class="sidebar-metric-sub">' + sub + '</div>' : '')
+            + '</div></div>';
+    }
+
+    function openSidebar(row) {
+        var d = row.dataset;
+        var name = d.cname || 'Campaign';
+        var status = d.status || '';
+
+        // Header
+        var title = document.getElementById('campaignSidebarLabel');
+        title.textContent = name;
+        title.title = name;
+        var statusEl = document.getElementById('sidebarStatus');
+        if (status) {
+            statusEl.textContent = status.toLowerCase();
+            statusEl.className = 'badge ads-status ' + (status === 'ACTIVE'
+                ? 'bg-success-subtle text-success-emphasis'
+                : 'bg-secondary-subtle text-secondary-emphasis');
+        } else {
+            statusEl.textContent = '';
+            statusEl.className = 'badge ads-status';
+        }
+
+        // Metrics grid
+        var tiles = '';
+        if (showSpend) {
+            tiles += metric('Spend', fmt(d.spend, cur), fmtInt(d.impressions) + ' impressions');
+        } else {
+            tiles += metric('Impressions', fmtInt(d.impressions), '');
+        }
+        tiles += metric('CPM', fmt(d.cpm, cur), 'per 1,000 impressions');
+        tiles += metric('Link Clicks', fmtInt(d.linkClicks), '');
+        tiles += metric('CTR', d.ctr ? d.ctr + '%' : '—', 'click-through rate');
+        tiles += metric('CPC', fmt(d.cpc, cur), 'cost per click');
+        tiles += metric('Purchases', fmtInt(d.purchases), '');
+        if (d.purchaseValue !== '') {
+            tiles += metric('Purchase Value', fmt(d.purchaseValue, cur), '');
+        }
+        tiles += metric('Cost / Purchase', fmt(d.costPerPurchase, cur), '');
+        tiles += metric('ROAS', d.roas ? d.roas + 'x' : '—', 'return on ad spend');
+        if (d.results !== '') {
+            tiles += metric('Results', fmtInt(d.results), '');
+            if (d.costPerResult !== '') {
+                tiles += metric('Cost / Result', fmt(d.costPerResult, cur), '');
+            }
+        }
+        document.getElementById('sidebarMetrics').innerHTML = tiles;
+
+        // Actions
+        var rangeQuery = '{{ range_query }}';
+        var actions = '';
+        if (d.cid) {
+            actions += '<a class="btn btn-primary" href="{% url 'tickets:meta_ads_creatives' %}?' + rangeQuery + '&campaign=' + encodeURIComponent(d.cid) + '">'
+                + '<i class="bi bi-images me-2"></i>View creatives</a>';
+            actions += '<a class="btn btn-outline-secondary" href="?{{ range_query }}&campaign=' + encodeURIComponent(d.cid) + '">'
+                + '<i class="bi bi-megaphone me-2"></i>Filter to this campaign</a>';
+        }
+        document.getElementById('sidebarActions').innerHTML = actions;
+
+        // Highlight the active row
+        if (activeRow) activeRow.classList.remove('campaign-row-active');
+        activeRow = row;
+        row.classList.add('campaign-row-active');
+
+        bsSidebar.show();
+    }
+
+    document.querySelectorAll('.campaign-row').forEach(function (row) {
+        row.addEventListener('click', function (e) {
+            if (e.target.closest('a')) return; // let links work normally
+            openSidebar(row);
+        });
+    });
+
+    sidebar.addEventListener('hidden.bs.offcanvas', function () {
+        if (activeRow) { activeRow.classList.remove('campaign-row-active'); activeRow = null; }
+    });
 });
 </script>
 {% endblock %}
