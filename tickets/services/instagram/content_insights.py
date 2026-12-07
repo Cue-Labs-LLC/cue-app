@@ -217,7 +217,15 @@ class InstagramContentInsightsCalculator:
             )
 
         visible = [p for p in posts if not self.format_filter or p['format'] == self.format_filter]
-        periods = self._periods(visible, raw['fetched_at']) if self.group != 'post' else []
+        # The weekly roll-up feeds the always-visible weekly table; the chart reuses it
+        # (or a monthly one) when grouped.
+        weeks = self._periods(visible, raw['fetched_at'], 'week')
+        if self.group == 'week':
+            periods = weeks
+        elif self.group == 'month':
+            periods = self._periods(visible, raw['fetched_at'], 'month')
+        else:
+            periods = []
         # A "top posts" strip only means something with enough posts to rank.
         ranked = [p for p in visible if p['has_insights'] and p['reach'] is not None]
         top_posts = (
@@ -249,6 +257,7 @@ class InstagramContentInsightsCalculator:
                 if self.group == 'post' else self._period_chart(periods)
             ),
             'periods': periods,
+            'weeks': weeks,
             # Posting frequency: needs only publish dates, so it renders even without
             # the insights scope. Follows the format filter like the reach chart.
             'cadence': self._cadence(visible, raw['fetched_at']),
@@ -646,37 +655,40 @@ class InstagramContentInsightsCalculator:
 
     # -- weekly / monthly roll-up ------------------------------------------------
 
-    def _period_start(self, day):
+    @staticmethod
+    def _period_start(day, group):
         """First day of the week (Monday) or month containing ``day``."""
-        if self.group == 'week':
+        if group == 'week':
             return day - timedelta(days=day.weekday())
         return day.replace(day=1)
 
-    def _next_period(self, start):
-        if self.group == 'week':
+    @staticmethod
+    def _next_period(start, group):
+        if group == 'week':
             return start + timedelta(days=7)
         return (start.replace(day=28) + timedelta(days=4)).replace(day=1)
 
-    def _periods(self, posts, until):
+    def _periods(self, posts, until, group):
         """Posts rolled up into consecutive weeks/months across the whole window.
 
         Every period in the window is present, including ones with no posts, so a gap in
         publishing shows up as a gap rather than being silently skipped. Reach and
         interactions sum the posts' own lifetime numbers (not de-duplicated across
         posts), so totals reflect both how often you posted and how well it landed;
-        ``avg_reach`` and ``engagement_rate`` are the per-post quality read.
+        ``avg_reach`` and ``engagement_rate`` are the per-post quality read. Likes and
+        comments come from every post (they don't need the insights scope).
         """
         tz = django_tz.get_current_timezone()
         local_until = until.astimezone(tz).date()
         first_day = local_until - timedelta(days=self.window_days)
         buckets = OrderedDict()
-        start = self._period_start(first_day)
-        last = self._period_start(local_until)
+        start = self._period_start(first_day, group)
+        last = self._period_start(local_until, group)
         while start <= last:
             buckets[start] = []
-            start = self._next_period(start)
+            start = self._next_period(start, group)
         for post in posts:
-            key = self._period_start(post['published_at'].astimezone(tz).date())
+            key = self._period_start(post['published_at'].astimezone(tz).date(), group)
             if key in buckets:
                 buckets[key].append(post)
 
@@ -685,8 +697,8 @@ class InstagramContentInsightsCalculator:
             measured = [p for p in members if p['has_insights'] and p['reach'] is not None]
             reach = _sum(p['reach'] for p in measured)
             interactions = _sum(p['interactions'] for p in measured)
-            end = self._next_period(start) - timedelta(days=1)
-            if self.group == 'week':
+            end = self._next_period(start, group) - timedelta(days=1)
+            if group == 'week':
                 label = start.strftime('%b %-d')
                 title = f"Week of {start.strftime('%b %-d, %Y')}"
             else:
@@ -701,12 +713,18 @@ class InstagramContentInsightsCalculator:
                 'partial': start < first_day or end > local_until,
                 'posts': len(members),
                 'measured_posts': len(measured),
+                'posts_by_format': {
+                    fmt: sum(1 for p in members if p['format'] == fmt) for fmt in FORMAT_LABELS
+                },
                 'reach_by_format': {
                     fmt: _sum(p['reach'] for p in measured if p['format'] == fmt)
                     for fmt in FORMAT_LABELS
                 },
                 'reach': reach,
                 'avg_reach': _avg(p['reach'] for p in measured),
+                'views': _sum(p['views'] for p in measured),
+                'likes': _sum(p['likes'] for p in members),
+                'comments': _sum(p['comments'] for p in members),
                 'interactions': interactions,
                 'engagement_rate': _rate(interactions, reach),
                 'shares': _sum(p['shares'] for p in measured),

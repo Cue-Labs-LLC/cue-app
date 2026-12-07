@@ -467,6 +467,48 @@ class ContentInsightsCalculatorTests(TestCase):
         self.assertEqual([s['format'] for s in cadence['series']], ['reel'])
         self.assertEqual(cadence['days_posted'], 1)
 
+    def test_weeks_always_computed_regardless_of_group(self):
+        data = self._grouped('post')
+        self.assertEqual(data['periods'], [])
+        weeks = data['weeks']
+        self.assertEqual(len(weeks), 14)
+        self.assertEqual(weeks[0]['start'], date(2026, 8, 17))
+        self.assertEqual(weeks[-1]['start'], date(2026, 11, 16))
+        self.assertEqual(weeks[0]['posts'], 0)
+        self.assertIsNone(weeks[0]['likes'])
+
+        this_week, last_week = weeks[-1], weeks[-2]
+        self.assertEqual(this_week['posts'], 1)
+        self.assertEqual(this_week['posts_by_format'], {'reel': 1, 'photo': 0, 'carousel': 0})
+        self.assertEqual(this_week['reach'], 900)
+        self.assertEqual(this_week['views'], 2000)
+        self.assertEqual(last_week['posts'], 2)
+        self.assertEqual(last_week['posts_by_format'], {'reel': 0, 'photo': 1, 'carousel': 1})
+        self.assertEqual(last_week['likes'], 33)
+        self.assertEqual(last_week['comments'], 4)
+        self.assertEqual(last_week['views'], 650)
+
+    def test_week_grouping_reuses_weekly_rollup(self):
+        data = self._grouped('week')
+        self.assertIs(data['periods'], data['weeks'])
+
+    def test_weeks_follow_format_filter(self):
+        weeks = self._grouped('post', fmt='photo')['weeks']
+        self.assertEqual(sum(w['posts'] for w in weeks), 1)
+        self.assertEqual(sum(w['posts_by_format']['reel'] for w in weeks), 0)
+
+    def test_weeks_without_insights_still_have_likes_and_comments(self):
+        with patch('django.utils.timezone.now', return_value=self.FROZEN_NOW):
+            client = _standard_client()  # post dates are relative to the frozen clock
+            client.expansion_error = InstagramGraphAPIError('(#10) no permission', code=10)
+            weeks = self._calc(client).calculate()['weeks']
+        last_week = weeks[-2]
+        self.assertIsNone(last_week['reach'])
+        self.assertIsNone(last_week['views'])
+        # Falls back to the media node's like_count / comments_count.
+        self.assertEqual(last_week['likes'], 20)
+        self.assertEqual(last_week['comments'], 4)
+
     def test_monthly_periods(self):
         data = self._grouped('month')
         periods = data['periods']
@@ -642,6 +684,9 @@ class InstagramContentViewTests(_IGViewBase):
         self.assertEqual(response.context['active_group'], 'week')
         self.assertContains(response, 'Reach by week')
         self.assertContains(response, 'Avg reach per post')
+        # The weekly numbers show once, in the always-visible weekly table.
+        self.assertContains(response, 'id="igWeeklyTable"', count=1)
+        self.assertContains(response, '<th>Week</th>', count=1)
         links = {key: url for key, _label, url in response.context['group_links']}
         self.assertEqual(links['post'], '?window=30d&format=reel&sort=reach#reach')
         self.assertEqual(links['month'], '?window=30d&format=reel&group=month&sort=reach#reach')
@@ -669,6 +714,8 @@ class InstagramContentViewTests(_IGViewBase):
         self.assertContains(response, 'igChartData')
         self.assertContains(response, 'Posts per day')
         self.assertContains(response, 'igCadenceData')
+        self.assertContains(response, 'Posts per week')
+        self.assertContains(response, 'id="igWeeklyTable"', count=1)
         self.assertContains(response, 'Caption reel1')
 
     def test_permission_banner(self):

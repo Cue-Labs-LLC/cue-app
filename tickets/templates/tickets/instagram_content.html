@@ -34,6 +34,11 @@
 .ig-chart-wrap--short { height: 220px; }
 .ig-cadence-stats { display: flex; flex-wrap: wrap; gap: .5rem 2rem; margin: 0; }
 .ig-cadence-stats dt { font-size: .63rem; font-weight: 500; color: var(--text-secondary); text-transform: uppercase; letter-spacing: .04em; }
+.ig-subhead { padding: .85rem 1.25rem .6rem; }
+.ig-subhead h6 { font-weight: 600; }
+.ig-fmt-split { display: inline-flex; gap: .5rem; margin-right: .6rem; font-size: .72rem; color: var(--text-secondary); }
+.ig-fmt-split .ig-dot { margin-right: .2rem; }
+.ig-week--empty td { color: var(--text-tertiary); }
 .ig-cadence-stats dd { margin: 0; font-weight: 600; font-size: 1rem; font-variant-numeric: tabular-nums; }
 
 .ig-top-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 1rem; }
@@ -262,6 +267,53 @@
         </div>
         <div class="ig-chart-wrap ig-chart-wrap--short"><canvas id="igCadenceChart" role="img" aria-label="Stacked bar chart of posts published each day over {{ active_window_label|lower }}, split by format, with a {{ c.rolling_days }}-day average line. Posted on {{ c.days_posted }} of {{ c.days }} days; longest gap {{ c.longest_gap }} days."></canvas></div>
     </div>
+    <div class="card-body p-0 border-top">
+        <div class="ig-subhead">
+            <h6 class="mb-0">Posts per week</h6>
+            <span class="text-muted small">Each week's results add up the lifetime numbers of the posts published that week. Newest first.</span>
+        </div>
+        <div class="table-responsive ig-period-table" id="igWeeklyTable">
+            <table class="table table-hover mb-0 ig-table">
+                <thead>
+                    <tr>
+                        <th>Week</th>
+                        <th class="num">Posts</th>
+                        <th class="num">Total reach</th>
+                        <th class="num">Avg reach per post</th>
+                        <th class="num">Views</th>
+                        <th class="num" title="Likes, comments, shares, and saves divided by reach">Eng. rate</th>
+                        <th class="num">Likes</th>
+                        <th class="num">Comments</th>
+                        <th class="num">Shares</th>
+                        <th class="num">Saves</th>
+                        <th class="num" title="Reported for photos and carousels only">Follows</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for w in data.weeks reversed %}
+                    <tr{% if not w.posts %} class="ig-week--empty"{% endif %}>
+                        <td>{{ w.title }}{% if w.partial %} <span class="text-muted small">(partial)</span>{% endif %}</td>
+                        <td class="num">
+                            {% if w.posts %}
+                            <span class="ig-fmt-split">{% for fmt, n in w.posts_by_format.items %}{% if n %}<span title="{{ n }} {{ fmt }}{{ n|pluralize }}"><span class="ig-dot ig-dot--{{ fmt }}"></span>{{ n }}</span>{% endif %}{% endfor %}</span>
+                            <strong>{{ w.posts }}</strong>
+                            {% else %}<span class="text-muted">0</span>{% endif %}
+                        </td>
+                        <td class="num">{{ w.reach|intcomma_or_dash }}</td>
+                        <td class="num">{{ w.avg_reach|intcomma_or_dash }}</td>
+                        <td class="num">{{ w.views|intcomma_or_dash }}</td>
+                        <td class="num">{% if w.engagement_rate is None %}&mdash;{% else %}{{ w.engagement_rate }}%{% endif %}</td>
+                        <td class="num">{{ w.likes|intcomma_or_dash }}</td>
+                        <td class="num">{{ w.comments|intcomma_or_dash }}</td>
+                        <td class="num">{{ w.shares|intcomma_or_dash }}</td>
+                        <td class="num">{{ w.saves|intcomma_or_dash }}</td>
+                        <td class="num">{{ w.follows|intcomma_or_dash }}</td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </div>
 </div>
 {{ c|json_script:"igCadenceData" }}
 {% endif %}
@@ -292,7 +344,9 @@
         </div>
         <div class="ig-chart-wrap"><canvas id="igReachChart" role="img" aria-label="{% if active_group == 'post' %}Bar chart of reach per post over time, colored by format. The posts table below lists the same values.{% else %}Stacked bar chart of total reach per {{ active_group }}, split by format. The table below lists the same values.{% endif %}"></canvas></div>
     </div>
-    {% if data.periods %}
+    {% comment %}Weekly numbers live in the always-visible "Posts per week" table above,
+    so only the monthly grouping gets its own table here.{% endcomment %}
+    {% if data.periods and active_group == 'month' %}
     <div class="card-body p-0 border-top">
         <div class="table-responsive ig-period-table">
             <table class="table table-hover mb-0 ig-table">
