@@ -106,6 +106,9 @@ DEFAULT_GROUP = 'post'
 # shows a typical value for it — below that, one post decides the median.
 MIN_POSTS_TO_COMPARE = 3
 
+# Trailing window (days) for the posting-frequency chart's average line.
+ROLLING_DAYS = 7
+
 # Insight status per post.
 INSIGHTS_OK = 'ok'
 INSIGHTS_PERMISSION = 'permission'
@@ -246,6 +249,9 @@ class InstagramContentInsightsCalculator:
                 if self.group == 'post' else self._period_chart(periods)
             ),
             'periods': periods,
+            # Posting frequency: needs only publish dates, so it renders even without
+            # the insights scope. Follows the format filter like the reach chart.
+            'cadence': self._cadence(visible, raw['fetched_at']),
         }
 
     def post_detail(self, media_id):
@@ -708,6 +714,58 @@ class InstagramContentInsightsCalculator:
                 'follows': _sum(p['follows'] for p in measured),
             })
         return periods
+
+    def _cadence(self, posts, until):
+        """Posts published per local calendar day across the window, by format.
+
+        Every day is present (empty ones as zero) so gaps in posting are visible. Days
+        run from the window's cutoff date to today, matching the posts the window keeps.
+        ``rolling_avg`` is the trailing 7-day mean (posts/day), ``None`` until a full
+        7 days are in the window.
+        """
+        tz = django_tz.get_current_timezone()
+        last_day = until.astimezone(tz).date()
+        first_day = last_day - timedelta(days=self.window_days)
+        days = [first_day + timedelta(days=i) for i in range((last_day - first_day).days + 1)]
+        index = {day: i for i, day in enumerate(days)}
+
+        counts = {fmt: [0] * len(days) for fmt in FORMAT_LABELS}
+        for post in posts:
+            i = index.get(post['published_at'].astimezone(tz).date())
+            if i is not None:
+                counts[post['format']][i] += 1
+        totals = [sum(counts[fmt][i] for fmt in FORMAT_LABELS) for i in range(len(days))]
+
+        rolling = []
+        for i in range(len(days)):
+            if i < ROLLING_DAYS - 1:
+                rolling.append(None)
+            else:
+                rolling.append(round(sum(totals[i - ROLLING_DAYS + 1:i + 1]) / ROLLING_DAYS, 2))
+
+        longest_gap = run = 0
+        for total in totals:
+            run = 0 if total else run + 1
+            longest_gap = max(longest_gap, run)
+        posted = [i for i, total in enumerate(totals) if total]
+
+        return {
+            'labels': [day.strftime('%b %-d') for day in days],
+            'titles': [day.strftime('%a, %b %-d, %Y') for day in days],
+            'series': [
+                # Zero days as null so stacked bars and tooltips skip them.
+                {'format': fmt, 'label': FORMAT_LABELS[fmt], 'data': [c or None for c in data]}
+                for fmt, data in counts.items() if any(data)
+            ],
+            'totals': totals,
+            'rolling_avg': rolling,
+            'rolling_days': ROLLING_DAYS,
+            'days': len(days),
+            'days_posted': len(posted),
+            'longest_gap': longest_gap,
+            'busiest_day_posts': max(totals) if totals else 0,
+            'days_since_last_post': (len(days) - 1 - posted[-1]) if posted else None,
+        }
 
     def _period_chart(self, periods):
         """Summed reach per week/month, stacked by format."""
