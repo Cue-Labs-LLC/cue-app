@@ -435,6 +435,38 @@ class ContentInsightsCalculatorTests(TestCase):
         self.assertEqual(chart['meta'][-1]['title'], 'Week of Nov 16, 2026 (partial)')
         self.assertEqual(chart['meta'][-2]['posts'], 2)
 
+    def test_cadence_counts_posts_per_day_including_empty_days(self):
+        cadence = self._grouped('post')['cadence']
+        # 90-day window: Sat Aug 22 .. Fri Nov 20 inclusive, one entry per day.
+        self.assertEqual(cadence['days'], 91)
+        self.assertEqual(len(cadence['labels']), 91)
+        self.assertEqual(cadence['labels'][0], 'Aug 22')
+        self.assertEqual(cadence['labels'][-1], 'Nov 20')
+        self.assertEqual(cadence['titles'][-3], 'Wed, Nov 18, 2026')
+        series = {s['format']: s['data'] for s in cadence['series']}
+        self.assertEqual(series['reel'][-3], 1)       # Nov 18
+        self.assertEqual(series['photo'][-6], 1)      # Nov 15
+        self.assertEqual(series['carousel'][-10], 1)  # Nov 11
+        self.assertIsNone(series['reel'][-1])         # zero days are null
+        self.assertEqual(cadence['totals'][-3], 1)
+        self.assertEqual(sum(cadence['totals']), 3)
+        self.assertEqual(cadence['days_posted'], 3)
+        # Aug 22 .. Nov 10 without a post.
+        self.assertEqual(cadence['longest_gap'], 81)
+        self.assertEqual(cadence['days_since_last_post'], 2)
+        self.assertEqual(cadence['busiest_day_posts'], 1)
+        # Trailing 7-day mean: None until 7 days are in, then Nov 14-20 holds 2 posts.
+        self.assertIsNone(cadence['rolling_avg'][5])
+        self.assertEqual(cadence['rolling_avg'][6], 0.0)
+        self.assertEqual(cadence['rolling_avg'][-1], 0.29)
+
+    def test_cadence_follows_format_filter_and_window(self):
+        data = self._grouped('post', fmt='reel', window='30d')
+        cadence = data['cadence']
+        self.assertEqual(cadence['days'], 31)
+        self.assertEqual([s['format'] for s in cadence['series']], ['reel'])
+        self.assertEqual(cadence['days_posted'], 1)
+
     def test_monthly_periods(self):
         data = self._grouped('month')
         periods = data['periods']
@@ -635,6 +667,8 @@ class InstagramContentViewTests(_IGViewBase):
         self.assertContains(response, '@cuevenue')
         self.assertContains(response, 'Reach per post')
         self.assertContains(response, 'igChartData')
+        self.assertContains(response, 'Posts per day')
+        self.assertContains(response, 'igCadenceData')
         self.assertContains(response, 'Caption reel1')
 
     def test_permission_banner(self):
@@ -649,6 +683,8 @@ class InstagramContentViewTests(_IGViewBase):
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, 'need insights access')
         self.assertFalse(response.context['has_chart'])
+        # Posting frequency only needs publish dates, so it still renders.
+        self.assertContains(response, 'Posts per day')
 
     def test_api_error_shows_alert(self):
         self._connect()

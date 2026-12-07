@@ -31,6 +31,10 @@
 .ig-chart-wrap { position: relative; height: 280px; }
 .ig-legend { display: flex; flex-wrap: wrap; gap: .25rem 1rem; font-size: .8rem; color: var(--text-secondary); }
 .ig-legend-median { display: inline-block; width: 1.1rem; border-top: 2px dashed var(--text-tertiary); margin-right: .4rem; vertical-align: middle; }
+.ig-chart-wrap--short { height: 220px; }
+.ig-cadence-stats { display: flex; flex-wrap: wrap; gap: .5rem 2rem; margin: 0; }
+.ig-cadence-stats dt { font-size: .63rem; font-weight: 500; color: var(--text-secondary); text-transform: uppercase; letter-spacing: .04em; }
+.ig-cadence-stats dd { margin: 0; font-weight: 600; font-size: 1rem; font-variant-numeric: tabular-nums; }
 
 .ig-top-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 1rem; }
 .ig-top-card { border: 1px solid var(--border); border-radius: 10px; overflow: hidden; background: var(--bg-surface); display: flex; flex-direction: column; color: inherit; text-decoration: none; transition: border-color .15s, transform .15s, box-shadow .15s; opacity: 0; animation: ig-rise .45s ease forwards; }
@@ -236,6 +240,31 @@
         </div>
     </div>
 </div>
+{% endwith %}
+
+{% with c=data.cadence %}
+{% if c.days_posted %}
+<div class="card mb-4" id="frequency">
+    <div class="card-header">
+        <h5 class="mb-0">Posts per day</h5>
+        <span class="text-muted small">How often you publish, by format. The dashed line is your {{ c.rolling_days }}-day average.</span>
+    </div>
+    <div class="card-body">
+        <dl class="ig-cadence-stats mb-3">
+            <div><dt>Days posted</dt><dd>{{ c.days_posted }} <span class="text-muted">of {{ c.days }}</span></dd></div>
+            <div><dt>Longest gap</dt><dd>{{ c.longest_gap }} day{{ c.longest_gap|pluralize }}</dd></div>
+            <div><dt>Last post</dt><dd>{% if c.days_since_last_post == 0 %}Today{% elif c.days_since_last_post == 1 %}Yesterday{% else %}{{ c.days_since_last_post }} days ago{% endif %}</dd></div>
+            <div><dt>Most in a day</dt><dd>{{ c.busiest_day_posts }}</dd></div>
+        </dl>
+        <div class="ig-legend mb-2" aria-hidden="true">
+            {% for s in c.series %}<span><span class="ig-dot ig-dot--{{ s.format }}"></span>{{ s.label }}</span>{% endfor %}
+            <span><span class="ig-legend-median"></span>{{ c.rolling_days }}-day average</span>
+        </div>
+        <div class="ig-chart-wrap ig-chart-wrap--short"><canvas id="igCadenceChart" role="img" aria-label="Stacked bar chart of posts published each day over {{ active_window_label|lower }}, split by format, with a {{ c.rolling_days }}-day average line. Posted on {{ c.days_posted }} of {{ c.days }} days; longest gap {{ c.longest_gap }} days."></canvas></div>
+    </div>
+</div>
+{{ c|json_script:"igCadenceData" }}
+{% endif %}
 {% endwith %}
 
 {% if has_chart %}
@@ -590,6 +619,83 @@ document.addEventListener('DOMContentLoaded', function () {
         body.querySelectorAll('video').forEach(function (video) { video.pause(); });
         body.innerHTML = '';
         document.querySelectorAll('.ig-post-row.is-open').forEach(function (row) { row.classList.remove('is-open'); });
+    });
+});
+</script>
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+    // Posts per day: stacked by format, with a trailing average line on the same
+    // (posts) axis.
+    var el = document.getElementById('igCadenceData');
+    var canvas = document.getElementById('igCadenceChart');
+    if (!el || !canvas || typeof Chart === 'undefined') return;
+    var c = JSON.parse(el.textContent);
+
+    var isDark = document.documentElement.getAttribute('data-theme') === 'dark';
+    var styles = getComputedStyle(document.querySelector('.ig-root'));
+    var fmtColor = function (fmt) { return styles.getPropertyValue('--fmt-' + fmt).trim(); };
+    var gridColor = isDark ? 'rgba(255,255,255,0.08)' : 'rgba(0,0,0,0.06)';
+    var tickColor = isDark ? '#8C8884' : '#5C5A57';
+    var avgColor = isDark ? '#B5B1AC' : '#6E6B68';
+    var surface = getComputedStyle(document.body).getPropertyValue('--bg-surface').trim() || '#fff';
+    var plural = function (n, word) { return n + ' ' + word + (n === 1 ? '' : 's'); };
+
+    var datasets = c.series.map(function (s) {
+        return {
+            type: 'bar',
+            label: s.label,
+            data: s.data,
+            backgroundColor: fmtColor(s.format),
+            borderRadius: 2,
+            borderSkipped: 'start',
+            borderWidth: { top: 2 },
+            borderColor: surface,
+            barPercentage: 0.9,
+            categoryPercentage: 1,
+            maxBarThickness: 18,
+            stack: 'posts'
+        };
+    });
+    datasets.push({
+        type: 'line',
+        label: c.rolling_days + '-day average',
+        data: c.rolling_avg,
+        borderColor: avgColor,
+        borderDash: [5, 4],
+        borderWidth: 2,
+        pointRadius: 0,
+        pointHoverRadius: 0,
+        tension: 0.3,
+        spanGaps: false,
+        stack: 'avg'
+    });
+
+    new Chart(canvas.getContext('2d'), {
+        data: { labels: c.labels, datasets: datasets },
+        options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            interaction: { mode: 'index', intersect: false },
+            scales: {
+                x: { stacked: true, grid: { display: false }, ticks: { color: tickColor, maxRotation: 0, autoSkip: true, autoSkipPadding: 16 } },
+                y: { stacked: true, beginAtZero: true, grid: { color: gridColor }, border: { display: false }, ticks: { color: tickColor, precision: 0 } }
+            },
+            plugins: {
+                legend: { display: false },
+                tooltip: {
+                    // The average line stays in so empty days still get a tooltip.
+                    filter: function (item) { return item.raw !== null; },
+                    callbacks: {
+                        title: function (items) { return c.titles[items[0].dataIndex]; },
+                        label: function (item) {
+                            if (item.dataset.type === 'line') return item.dataset.label + ': ' + item.raw.toFixed(1) + ' per day';
+                            return item.dataset.label + ': ' + item.raw;
+                        },
+                        footer: function (items) { return plural(c.totals[items[0].dataIndex], 'post'); }
+                    }
+                }
+            }
+        }
     });
 });
 </script>
