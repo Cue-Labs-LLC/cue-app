@@ -90,6 +90,7 @@ link/unlink controls are wired by the page's panel JS.
             <div><dt>Saves</dt><dd>{{ post.saves|intcomma_or_dash }}</dd></div>
             {% if post.format == 'reel' %}
             <div><dt>Avg watch</dt><dd>{% if post.avg_watch_seconds %}{{ post.avg_watch_seconds }}s{% else %}&mdash;{% endif %}</dd></div>
+            <div><dt title="Share of views that kept watching past the first 3 seconds">Hook rate</dt><dd>{% if post.hook_rate is None %}&mdash;{% else %}{{ post.hook_rate }}%{% endif %}</dd>{% if typical_hook_rate is not None %}<span class="igd-sub">Typical reel {{ typical_hook_rate }}%</span>{% endif %}</div>
             {% else %}
             <div><dt>Follows</dt><dd>{{ post.follows|intcomma_or_dash }}</dd></div>
             <div><dt>Profile visits</dt><dd>{{ post.profile_visits|intcomma_or_dash }}</dd></div>

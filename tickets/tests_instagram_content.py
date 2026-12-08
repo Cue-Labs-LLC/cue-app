@@ -24,9 +24,11 @@ from .services.instagram.content_insights import (
     ALL_METRICS,
     CORE_METRICS,
     FEED_METRICS,
+    OPTIONAL_METRICS,
     REEL_METRICS,
     InstagramContentInsightsCalculator,
     classify_format,
+    hook_rate_from_skip_rate,
 )
 from .services.instagram.graph_client import (
     InstagramGraphAPIError,
@@ -147,7 +149,8 @@ def _standard_client():
     ]
     insights = {
         'reel1': {'reach': 900, 'views': 2000, 'likes': 80, 'comments': 6, 'shares': 30,
-                  'saved': 12, 'total_interactions': 128, 'ig_reels_avg_watch_time': 6400},
+                  'saved': 12, 'total_interactions': 128, 'ig_reels_avg_watch_time': 6400,
+                  'reels_skip_rate': 38.5},
         'photo1': {'reach': 300, 'views': 500, 'likes': 25, 'comments': 3, 'shares': 2,
                    'saved': 5, 'total_interactions': 35, 'follows': 4, 'profile_visits': 9},
         'carousel1': {'reach': 100, 'views': 150, 'likes': 8, 'comments': 1, 'shares': 0,
@@ -302,6 +305,72 @@ class ContentInsightsCalculatorTests(TestCase):
         self.assertEqual(rows['reel1']['avg_watch_seconds'], 6.4)
         self.assertEqual(rows['reel1']['thumbnail'], 'https://cdn.example/reel1_t.jpg')
         self.assertEqual(rows['photo1']['thumbnail'], 'https://cdn.example/photo1.jpg')
+
+    def test_hook_rate_is_inverse_of_skip_rate_for_reels_only(self):
+        data = self._calc(_standard_client()).calculate()
+        rows = {p['id']: p for p in data['posts']}
+        self.assertEqual(rows['reel1']['hook_rate'], 61.5)
+        self.assertIsNone(rows['photo1']['hook_rate'])
+        self.assertEqual(data['totals']['hook_rate'], 61.5)
+        self.assertEqual(data['totals']['hook_rate_reels'], 1)
+        self.assertIn('reels_skip_rate', ALL_METRICS)
+        self.assertEqual(data['chart']['meta'][-1]['hook_rate'], 61.5)
+
+    def test_hook_rate_parsing(self):
+        self.assertEqual(hook_rate_from_skip_rate(38.5), 61.5)
+        self.assertEqual(hook_rate_from_skip_rate(40), 60)
+        # A 0-1 float is read as a fraction.
+        self.assertEqual(hook_rate_from_skip_rate(0.385), 61.5)
+        self.assertEqual(hook_rate_from_skip_rate(0), 100)
+        self.assertEqual(hook_rate_from_skip_rate(150), 0)
+        self.assertIsNone(hook_rate_from_skip_rate(None))
+        self.assertIsNone(hook_rate_from_skip_rate('40'))
+
+    def test_total_hook_rate_is_view_weighted(self):
+        client = _standard_client()
+        client.media.append(_media('reel2', 3, media_type='VIDEO', product='REELS'))
+        client.insights['reel2'] = {'reach': 100, 'views': 500, 'reels_skip_rate': 80}
+        data = self._calc(client).calculate()
+        # (61.5 * 2000 + 20 * 500) / 2500
+        self.assertEqual(data['totals']['hook_rate'], 53.2)
+        self.assertEqual(data['totals']['hook_rate_reels'], 2)
+
+    def test_sort_by_hook_rate_puts_non_reels_last(self):
+        client = _standard_client()
+        client.media.append(_media('reel2', 3, media_type='VIDEO', product='REELS'))
+        client.insights['reel2'] = {'reach': 100, 'views': 500, 'reels_skip_rate': 10}
+        data = self._calc(client, sort='hook_rate').calculate()
+        self.assertEqual([p['id'] for p in data['posts']][:2], ['reel2', 'reel1'])
+
+    def test_rejected_skip_rate_retries_expansion_without_it(self):
+        client = _standard_client()
+        original = client.list_media_with_insights
+
+        def reject_optional(metrics, **kwargs):
+            if any(m in OPTIONAL_METRICS for m in metrics):
+                client.expansion_calls.append((None, None, tuple(metrics)))
+                raise InstagramGraphAPIError('(#100) invalid metric', code=100)
+            return original(metrics, **kwargs)
+
+        client.list_media_with_insights = reject_optional
+        data = self._calc(client).calculate()
+        self.assertEqual(data['totals']['reach'], 1300)
+        retried = [m for _s, _u, m in client.expansion_calls if 'reels_skip_rate' not in m]
+        self.assertTrue(retried)
+        self.assertIn('ig_reels_avg_watch_time', retried[0])
+        # Stayed on the fast path: no per-post insights calls.
+        self.assertEqual(client.insight_calls, [])
+
+    def test_per_post_fallback_drops_skip_rate_before_core_set(self):
+        client = _standard_client()
+        unsupported = InstagramGraphAPIError('(#100) metric not supported', code=100)
+        client.expansion_error = unsupported
+        client.errors['reel1'] = lambda metrics: unsupported if 'reels_skip_rate' in metrics else None
+        data = self._calc(client).calculate()
+        reel_calls = [m for media_id, m in client.insight_calls if media_id == 'reel1']
+        self.assertEqual(reel_calls[1], tuple(m for m in REEL_METRICS if m not in OPTIONAL_METRICS))
+        rows = {p['id']: p for p in data['posts']}
+        self.assertEqual(rows['reel1']['avg_watch_seconds'], 6.4)
 
     def test_format_breakdown_flags_best(self):
         data = self._calc(_standard_client()).calculate()
@@ -670,6 +739,8 @@ class InstagramContentViewTests(_IGViewBase):
         self.assertContains(response, 'Posts per day')
         self.assertContains(response, 'igCadenceData')
         self.assertContains(response, 'Caption reel1')
+        self.assertContains(response, 'Reel hook rate')
+        self.assertContains(response, '61.5%')
 
     def test_permission_banner(self):
         self._connect()
@@ -821,6 +892,8 @@ class PostDetailPanelTests(_IGViewBase):
         self.assertContains(response, 'Caption reel1')
         self.assertContains(response, '<video src="https://cdn.example/reel1.jpg"', html=False)
         self.assertContains(response, 'Avg watch')
+        self.assertContains(response, 'Hook rate')
+        self.assertContains(response, '61.5%')
         self.assertNotContains(response, 'Profile visits')
         bench = {b['label']: b for b in response.context['benchmarks']}
         # 365d window: 4 measured posts, so 3 peers with reach 300/100/500 -> median 300.
