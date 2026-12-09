@@ -1,4 +1,4 @@
-from .utils import get_organization, is_ads_analyst
+from .utils import get_organization, is_ads_analyst, is_social_content_creator
 from .feature_flags import (
     smart_pricing_recommendations_enabled as smart_pricing_recommendations_enabled_flag,
     waitlist_enabled as wl_enabled,
@@ -29,6 +29,7 @@ def organization_context(request):
         'is_org_admin': False,
         'is_org_host': False,
         'is_ads_analyst': False,
+        'is_social_content_creator': False,
         'user_orgs': [],
         # True when an authenticated attendee has been approved off the organizer
         # waitlist but hasn't created their org yet — the nav points them straight
@@ -60,6 +61,7 @@ def organization_context(request):
                 UserProfile.OrgRole.OWNER, UserProfile.OrgRole.ADMIN, UserProfile.OrgRole.HOST
             )
             ctx['is_ads_analyst'] = is_ads_analyst(request)
+            ctx['is_social_content_creator'] = is_social_content_creator(request)
             if profile.is_organizer:
                 view_mode = request.session.get('_view_mode', 'organizer')
                 ctx['view_mode'] = view_mode

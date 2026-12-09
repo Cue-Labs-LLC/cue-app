@@ -44,7 +44,7 @@ from ..services.instagram import (
     ig_oauth_scopes,
 )
 from ..services.instagram.graph_client import AUTHORIZE_URL
-from ..utils import get_organization, require_admin, require_org
+from ..utils import get_organization, require_admin, require_org, require_social_content_access
 
 logger = logging.getLogger(__name__)
 
@@ -469,7 +469,7 @@ def instagram_toggle_agent(request):
 
 @login_required
 @require_org
-@require_admin
+@require_social_content_access
 @require_instagram_feature
 @require_http_methods(["GET"])
 def instagram_content_insights(request):
@@ -591,7 +591,7 @@ def instagram_content_insights(request):
 
 @login_required
 @require_org
-@require_admin
+@require_social_content_access
 @require_instagram_feature
 @require_http_methods(["GET"])
 def instagram_post_detail(request, media_id):

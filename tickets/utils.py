@@ -189,6 +189,26 @@ def is_ads_analyst(request):
     return cached[org.pk]
 
 
+def is_social_content_creator(request):
+    """True when the user's role in the active org is Social Content Creator.
+
+    Cached per request and per org.
+    """
+    if not request.user.is_authenticated or request.user.is_superuser:
+        return False
+    org = get_organization(request)
+    if org is None:
+        return False
+    from .models import UserProfile
+
+    cached = getattr(request, '_social_creator_by_org', None)
+    if cached is None:
+        cached = request._social_creator_by_org = {}
+    if org.pk not in cached:
+        cached[org.pk] = get_org_role(request.user, org) == UserProfile.OrgRole.SOCIAL_CONTENT_CREATOR
+    return cached[org.pk]
+
+
 def require_org(view_func):
     """
     Decorator that requires the user to have an organization.
@@ -211,6 +231,11 @@ def require_org(view_func):
             if match is not None and match.view_name == 'tickets:home':
                 # Login and org switching land on home; send them to their one page.
                 return redirect('tickets:meta_ads_dashboard')
+            raise PermissionDenied
+        if not getattr(view_func, 'social_content_creator_allowed', False) and is_social_content_creator(request):
+            match = request.resolver_match
+            if match is not None and match.view_name == 'tickets:home':
+                return redirect('tickets:instagram_content_insights')
             raise PermissionDenied
         return view_func(request, *args, **kwargs)
     _wrapped.org_required = True
@@ -303,6 +328,16 @@ def require_ads_access(view_func):
     """
     wrapped = _org_role_required(lambda p: p.can_view_ads)(view_func)
     wrapped.ads_analyst_allowed = True
+    return wrapped
+
+
+def require_social_content_access(view_func):
+    """Require org_role of Social Content Creator, Admin, or Owner (or superuser).
+
+    Stack below @require_org, which reads the ``social_content_creator_allowed`` mark.
+    """
+    wrapped = _org_role_required(lambda p: p.can_view_instagram_content)(view_func)
+    wrapped.social_content_creator_allowed = True
     return wrapped
 
 
