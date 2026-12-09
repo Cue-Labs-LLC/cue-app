@@ -528,7 +528,7 @@ def instagram_content_insights(request):
     # listed posts include a reel (photos and carousels get a dash). Any other sort
     # still works by URL and stays listed while active.
     show_hook_rate = bool(data) and any(p['format'] == 'reel' for p in data['posts'])
-    visible_sorts = {'published', 'reach', 'views', 'engagement_rate', 'shares', 'saves'}
+    visible_sorts = {'published', 'reach', 'views', 'engagement_rate', 'comments', 'shares', 'saves'}
     if show_hook_rate:
         visible_sorts.add('hook_rate')
     sort_links = [

@@ -96,6 +96,7 @@ SORTS = OrderedDict([
     ('views', ('Views', 'views')),
     ('engagement_rate', ('Engagement rate', 'engagement_rate')),
     ('interactions', ('Interactions', 'interactions')),
+    ('comments', ('Comments', 'comments')),
     ('shares', ('Shares', 'shares')),
     ('saves', ('Saves', 'saves')),
     ('follows', ('Follows', 'follows')),

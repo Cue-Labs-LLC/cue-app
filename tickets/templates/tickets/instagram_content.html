@@ -459,6 +459,7 @@ with at least two formats posted.{% endcomment %}
                         <th class="num" title="Reach compared with your median post in this period">vs median</th>
                         <th class="num{% if active_sort == 'views' %} sorted{% endif %}">Views</th>
                         <th class="num{% if active_sort == 'engagement_rate' %} sorted{% endif %}" title="Likes, comments, shares, and saves divided by reach">Eng. rate</th>
+                        <th class="num{% if active_sort == 'comments' %} sorted{% endif %}">Comments</th>
                         <th class="num{% if active_sort == 'shares' %} sorted{% endif %}">Shares</th>
                         <th class="num{% if active_sort == 'saves' %} sorted{% endif %}">Saves</th>
                         {% if show_hook_rate %}<th class="num{% if active_sort == 'hook_rate' %} sorted{% endif %}" title="Reels only: share of views that kept watching past the first 3 seconds">Hook rate</th>{% endif %}
@@ -481,6 +482,7 @@ with at least two formats posted.{% endcomment %}
                         <td class="num">{% if p.reach_index is None %}&mdash;{% else %}<span class="ig-index {% if p.reach_index >= 1.5 %}ig-index--up{% elif p.reach_index < 0.75 %}ig-index--down{% endif %}">{{ p.reach_index }}x</span>{% endif %}</td>
                         <td class="num">{{ p.views|intcomma_or_dash }}</td>
                         <td class="num">{% if p.engagement_rate is None %}&mdash;{% else %}{{ p.engagement_rate }}%{% endif %}</td>
+                        <td class="num">{{ p.comments|intcomma_or_dash }}</td>
                         <td class="num">{{ p.shares|intcomma_or_dash }}</td>
                         <td class="num">{{ p.saves|intcomma_or_dash }}</td>
                         {% if show_hook_rate %}<td class="num">{% if p.format != 'reel' %}<span class="text-muted" title="Hook rate is reported for reels only">&mdash;</span>{% elif p.hook_rate is None %}&mdash;{% else %}{{ p.hook_rate }}%{% endif %}</td>{% endif %}
