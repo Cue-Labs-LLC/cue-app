@@ -6426,7 +6426,9 @@ def event_detail(request, event_id):
 
     # All org custom fields + existing event values for the modal
     org_custom_fields = list(
-        CustomField.objects.filter(organization=org, field_type='dropdown')
+        CustomField.objects.filter(
+            organization=org, field_type='dropdown', applies_to=CustomField.APPLIES_TO_EVENT,
+        )
         .prefetch_related('options')
     )
     existing_values = {
@@ -8343,7 +8345,9 @@ def event_create(request, ticketing_type):
             MarketBuilder(org).assign_event(event, save=False)
             event.save()
             # Save custom field values for current org's dropdown custom fields only
-            for cf in CustomField.objects.filter(field_type='dropdown', organization=org):
+            for cf in CustomField.objects.filter(
+                field_type='dropdown', organization=org, applies_to=CustomField.APPLIES_TO_EVENT,
+            ):
                 field_name = f'custom_field_{cf.id}'
                 option_id = form.cleaned_data.get(field_name)
                 value, _ = EventCustomFieldValue.objects.get_or_create(
@@ -8467,7 +8471,9 @@ def event_edit(request, event_id):
             MarketBuilder(org).assign_event(event, save=False)
             event.save()
             # Save custom field values
-            for cf in CustomField.objects.filter(field_type='dropdown', organization=org):
+            for cf in CustomField.objects.filter(
+                field_type='dropdown', organization=org, applies_to=CustomField.APPLIES_TO_EVENT,
+            ):
                 field_name = f'custom_field_{cf.id}'
                 option_id = form.cleaned_data.get(field_name)
                 value, _ = EventCustomFieldValue.objects.get_or_create(
@@ -8658,7 +8664,9 @@ def settings_api_key_revoke(request, key_id):
 def custom_field_list(request):
     """List all org-level custom field definitions."""
     org = get_organization(request)
-    fields = CustomField.objects.filter(organization=org).prefetch_related('options')
+    fields = CustomField.objects.filter(
+        organization=org, applies_to=CustomField.APPLIES_TO_EVENT,
+    ).prefetch_related('options')
     return render(request, 'tickets/custom_field_list.html', {'fields': fields})
 
 
@@ -8676,7 +8684,9 @@ def custom_field_create(request):
             field.organization = org
             field.field_type = 'dropdown'
             # Append new fields at the end of the current order
-            field.order = CustomField.objects.filter(organization=org).count()
+            field.order = CustomField.objects.filter(
+                organization=org, applies_to=CustomField.APPLIES_TO_EVENT,
+            ).count()
             field.save()
             formset.instance = field
             formset.save()
@@ -8698,7 +8708,10 @@ def custom_field_create(request):
 def custom_field_edit(request, field_id):
     """Edit a custom field and manage its options."""
     org = get_organization(request)
-    field = get_object_or_404(CustomField.objects.filter(organization=org), id=field_id)
+    field = get_object_or_404(
+        CustomField.objects.filter(organization=org, applies_to=CustomField.APPLIES_TO_EVENT),
+        id=field_id,
+    )
     if request.method == 'POST':
         form = CustomFieldForm(request.POST, instance=field)
         formset = CustomFieldOptionFormSet(request.POST, instance=field)
@@ -8737,7 +8750,10 @@ def custom_field_delete(request, field_id):
     if request.method != 'POST':
         return redirect('tickets:custom_field_list')
     org = get_organization(request)
-    field = get_object_or_404(CustomField.objects.filter(organization=org), id=field_id)
+    field = get_object_or_404(
+        CustomField.objects.filter(organization=org, applies_to=CustomField.APPLIES_TO_EVENT),
+        id=field_id,
+    )
     name = field.name
     field.delete()
     messages.success(request, f'Custom field "{name}" deleted.')
@@ -8758,7 +8774,9 @@ def custom_field_reorder(request):
     except (json.JSONDecodeError, ValueError, TypeError):
         return JsonResponse({'error': 'Invalid payload'}, status=400)
 
-    fields = {cf.id: cf for cf in CustomField.objects.filter(organization=org, id__in=ids)}
+    fields = {cf.id: cf for cf in CustomField.objects.filter(
+        organization=org, applies_to=CustomField.APPLIES_TO_EVENT, id__in=ids,
+    )}
     to_update = []
     for position, field_id in enumerate(ids):
         if field_id in fields:
@@ -8778,7 +8796,7 @@ def event_custom_fields(request, event_id):
     org = get_organization(request)
     event = get_object_or_404(Event.objects.filter(organization=org), id=event_id)
     dropdown_fields = CustomField.objects.filter(
-        organization=org, field_type='dropdown'
+        organization=org, field_type='dropdown', applies_to=CustomField.APPLIES_TO_EVENT,
     ).prefetch_related('options')
 
     for cf in dropdown_fields:

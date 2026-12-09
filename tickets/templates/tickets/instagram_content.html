@@ -10,6 +10,18 @@
    against the light and dark surfaces. Text never wears these; a dot carries identity. */
 .ig-root { --fmt-reel: #2a78d6; --fmt-photo: #eb6834; --fmt-carousel: #1baf7a; }
 [data-theme="dark"] .ig-root { --fmt-reel: #3987e5; --fmt-photo: #d95926; --fmt-carousel: #199e70; }
+/* Custom-field options: the same validated categorical order extended to 8 slots (fixed
+   order by option position, never cycled by rank), plus a neutral for "Untagged".
+   Light slots 3-5 sit under 3:1 on white, so every series also has a text legend and
+   a table view (breakdown tiles + weekly table). */
+.ig-root {
+    --opt-0: #2a78d6; --opt-1: #eb6834; --opt-2: #1baf7a; --opt-3: #f2a600;
+    --opt-4: #ee7fac; --opt-5: #008a17; --opt-6: #6a4ce2; --opt-7: #ec4647; --opt-none: #b9b6b1;
+}
+[data-theme="dark"] .ig-root {
+    --opt-0: #3987e5; --opt-1: #d95926; --opt-2: #199e70; --opt-3: #d28e05;
+    --opt-4: #e24d8b; --opt-5: #0aac23; --opt-6: #9887ef; --opt-7: #eb6263; --opt-none: #5f5c58;
+}
 
 .ig-dot { display: inline-block; width: .55rem; height: .55rem; border-radius: 50%; margin-right: .4rem; vertical-align: .05em; flex-shrink: 0; }
 .ig-dot--reel { background: var(--fmt-reel); }
@@ -29,6 +41,30 @@
 .ig-pills a:hover, .ig-pills button:hover { background: var(--bg-inset); color: var(--text-primary); }
 .ig-pills a.active, .ig-pills button.active { background: var(--text-primary); color: var(--bg-surface); }
 .ig-pills a.active .ig-dot { box-shadow: 0 0 0 2px var(--bg-surface); }
+
+/* Custom fields bar: compare-by + value filter + manage link, above the KPIs. */
+.ig-fieldbar { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem .75rem; margin: -.25rem 0 1.25rem; font-size: .82rem; color: var(--text-secondary); }
+.ig-fieldbar-label { font-size: .68rem; font-weight: 600; text-transform: uppercase; letter-spacing: .06em; }
+.ig-fieldbar .dropdown-menu { max-height: 360px; overflow-y: auto; font-size: .85rem; }
+.ig-fieldbar .btn { font-size: .8rem; }
+.ig-fieldbar-manage { margin-left: auto; color: var(--text-secondary); text-decoration: none; }
+.ig-fieldbar-manage:hover { color: var(--text-primary); }
+.ig-filter-chip { display: inline-flex; align-items: center; gap: .3rem; padding: .2rem .35rem .2rem .6rem; border-radius: 999px; background: var(--text-primary); color: var(--bg-surface); font-size: .78rem; font-weight: 500; }
+.ig-filter-chip a { color: inherit; opacity: .75; text-decoration: none; padding: 0 .2rem; }
+.ig-filter-chip a:hover { opacity: 1; }
+.ig-chip { display: inline-flex; align-items: center; border: 1px solid var(--border); border-radius: 999px; padding: 0 .45rem; font-size: .68rem; color: var(--text-secondary); line-height: 1.5; margin: .2rem .25rem 0 0; }
+.ig-chip .ig-dot { width: .45rem; height: .45rem; margin-right: .3rem; }
+.ig-format-tile-head a { color: inherit; text-decoration: none; }
+.ig-format-tile-head a:hover { text-decoration: underline; }
+.ig-tile-cta { font-size: .75rem; margin-top: .6rem; display: inline-block; }
+/* Bulk tagging */
+.ig-check { width: 2rem; }
+.ig-check .form-check-input { cursor: pointer; margin: 0; }
+.ig-bulkbar { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; padding: .6rem 1.25rem; border-bottom: 1px solid var(--border-light); background: var(--bg-inset); font-size: .82rem; position: sticky; top: 0; z-index: 2; }
+.ig-bulkbar[hidden] { display: none; }
+.ig-bulkbar .form-select { width: auto; min-width: 150px; font-size: .8rem; }
+.ig-bulkbar-count { font-weight: 600; margin-right: .25rem; }
+.ig-bulkbar-error { color: var(--danger, #dc3545); }
 
 .ig-section-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: .25rem .75rem; margin-bottom: .75rem; }
 .ig-section-head h5 { margin: 0; }
@@ -124,6 +160,12 @@
 .igd-bench { font-size: .8rem; }
 .igd-bench th { font-size: .63rem; font-weight: 500; color: var(--text-secondary); text-transform: uppercase; letter-spacing: .04em; }
 .igd-bench td, .igd-bench th { font-variant-numeric: tabular-nums; background: transparent; }
+.igd-fields { display: grid; grid-template-columns: auto 1fr; gap: .45rem .75rem; align-items: center; margin: 0; }
+.igd-fields dt { font-size: .8rem; font-weight: 500; color: var(--text-secondary); }
+.igd-fields dd { margin: 0; display: flex; align-items: center; gap: .4rem; }
+.igd-fields .form-select { font-size: .82rem; }
+.igd-field-status { font-size: .72rem; color: var(--text-tertiary); min-width: 3.5rem; }
+.igd-fields-empty { font-size: .82rem; color: var(--text-secondary); }
 .ig-best { font-size: .65rem; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; border: 1px solid var(--border); border-radius: 4px; padding: 0 .3rem; margin-left: .35rem; color: var(--text-secondary); vertical-align: .1em; }
 </style>
 {% endblock %}
@@ -231,6 +273,41 @@
 </div>
 {% endif %}
 
+<div class="ig-fieldbar" id="fields">
+    {% if post_fields %}
+    <span class="ig-fieldbar-label">Compare by</span>
+    <div class="dropdown">
+        <button class="btn btn-sm btn-outline-secondary dropdown-toggle" type="button" data-bs-toggle="dropdown" aria-expanded="false">{{ compare_label }}</button>
+        <ul class="dropdown-menu">
+            {% for key, label, url in compare_links %}
+            <li><a class="dropdown-item{% if key == active_compare %} active{% endif %}" href="{{ url }}">{{ label }}</a></li>
+            {% endfor %}
+        </ul>
+    </div>
+    <span class="ig-fieldbar-label ms-2">Filter</span>
+    {% if active_tag %}
+    <span class="ig-filter-chip">{{ active_tag.label }}<a href="{{ clear_tag_url }}" aria-label="Clear filter" title="Clear filter"><i class="bi bi-x-lg"></i></a></span>
+    {% endif %}
+    <div class="dropdown">
+        <button class="btn btn-sm btn-outline-secondary dropdown-toggle" type="button" data-bs-toggle="dropdown" aria-expanded="false">{% if active_tag %}Change{% else %}All posts{% endif %}</button>
+        <ul class="dropdown-menu">
+            <li><a class="dropdown-item{% if not active_tag %} active{% endif %}" href="{{ clear_tag_url }}">All posts</a></li>
+            {% for g in tag_groups %}
+            <li><hr class="dropdown-divider"></li>
+            <li><h6 class="dropdown-header">{{ g.field.name }}</h6></li>
+            {% for key, label, url in g.links %}
+            <li><a class="dropdown-item{% if active_tag.key == key %} active{% endif %}" href="{{ url }}">{{ label }}</a></li>
+            {% endfor %}
+            {% endfor %}
+        </ul>
+    </div>
+    <a class="ig-fieldbar-manage" href="{% url 'tickets:instagram_post_field_list' %}"><i class="bi bi-tags me-1"></i>Custom fields</a>
+    {% else %}
+    <span><i class="bi bi-tags me-1"></i>Group posts your own way, such as by content pillar or campaign, then compare how each group performs.</span>
+    <a class="btn btn-sm btn-outline-secondary" href="{% url 'tickets:instagram_post_field_create' %}">Add a custom field</a>
+    {% endif %}
+</div>
+
 {% with t=data.totals %}
 <div class="row g-3 mb-4">
     <div class="col-6 col-lg">
@@ -302,22 +379,24 @@
 </section>
 {% endif %}
 
-{% comment %}One format has nothing to compare against, so the tiles only show on "All"
-with at least two formats posted.{% endcomment %}
-{% if not active_format and data.formats|length > 1 %}
+{% comment %}One group has nothing to compare against, so the tiles only show with at
+least two groups, and not when the page is filtered to one group of the compared
+dimension.{% endcomment %}
+{% if show_breakdown %}
 <section class="mb-4" id="formats">
     <div class="ig-section-head">
-        <h5>By format</h5>
-        <span class="text-muted small">Which kind of content earns the most reach and engagement</span>
+        <h5>By {% if compare_is_field %}{{ compare_label }}{% else %}format{% endif %}</h5>
+        <span class="text-muted small">{% if compare_is_field %}How each {{ compare_label }} value performs{% if active_format %} among {{ active_format }}s{% endif %}{% else %}Which kind of content earns the most reach and engagement{% endif %}</span>
     </div>
     <div class="ig-format-tiles">
         {% for f in data.formats %}
         <div class="ig-format-tile">
-            <div class="ig-format-tile-head"><span class="ig-dot ig-dot--{{ f.format }}"></span>{{ f.label }}<span class="text-muted">{{ f.posts }} post{{ f.posts|pluralize }} &middot; {{ f.share_of_posts }}%</span></div>
+            <div class="ig-format-tile-head"><span class="ig-dot" style="background: var({{ f.color_var }})"></span><a href="{{ f.filter_url }}" title="Show only these posts">{{ f.label }}</a><span class="text-muted">{{ f.posts }} post{{ f.posts|pluralize }} &middot; {{ f.share_of_posts }}%</span></div>
             <dl class="ig-stat-dl">
                 <div><dt>Avg reach</dt><dd>{{ f.avg_reach|intcomma_or_dash }}{% if f.best_avg_reach %}<span class="ig-best">Best</span>{% endif %}</dd></div>
                 <div><dt title="Likes, comments, shares, and saves divided by reach">Eng. rate</dt><dd>{% if f.engagement_rate is None %}&mdash;{% else %}{{ f.engagement_rate }}%{% endif %}{% if f.best_engagement_rate %}<span class="ig-best">Best</span>{% endif %}</dd></div>
             </dl>
+            {% if f.untagged %}<a class="ig-tile-cta" href="{{ f.filter_url }}#posts">Tag these posts <i class="bi bi-arrow-right"></i></a>{% endif %}
         </div>
         {% endfor %}
     </div>
@@ -356,10 +435,10 @@ with at least two formats posted.{% endcomment %}
             </nav>
         </div>
         <div class="ig-legend mb-2" aria-hidden="true">
-            {% for s in data.chart.series %}<span><span class="ig-dot ig-dot--{{ s.format }}"></span>{{ s.label }}</span>{% endfor %}
+            {% for s in data.chart.series %}<span><span class="ig-dot" style="background: var({{ s.color_var }})"></span>{{ s.label }}</span>{% endfor %}
             {% if data.chart.median_reach is not None %}<span><span class="ig-legend-median"></span>Median reach{% if active_format %} (all posts){% endif %}</span>{% endif %}
         </div>
-        <div class="ig-chart-wrap"><canvas id="igReachChart" role="img" aria-label="{% if active_group == 'post' %}Bar chart of reach per post over time, colored by format. The posts table below lists the same values.{% else %}Stacked bar chart of total reach per {{ active_group }}, split by format. The breakdown table below lists the same values.{% endif %}"></canvas></div>
+        <div class="ig-chart-wrap"><canvas id="igReachChart" role="img" aria-label="{% if active_group == 'post' %}Bar chart of reach per post over time, colored by {{ compare_label|lower }}. The posts table below lists the same values.{% else %}Stacked bar chart of total reach per {{ active_group }}, split by {{ compare_label|lower }}. The breakdown table below lists the same values.{% endif %}"></canvas></div>
     </div>
     {{ data.chart|json_script:"igChartData" }}
     {% endif %}
@@ -369,7 +448,7 @@ with at least two formats posted.{% endcomment %}
         <div class="ig-pane-head">
             <div>
                 <h6>Posts per day</h6>
-                <span class="text-muted small">How often you publish, by format. The dashed line is your {{ c.rolling_days }}-day average.</span>
+                <span class="text-muted small">How often you publish, by {{ compare_label|lower }}. The dashed line is your {{ c.rolling_days }}-day average.</span>
             </div>
         </div>
         <dl class="ig-cadence-stats ig-stat-dl">
@@ -378,10 +457,10 @@ with at least two formats posted.{% endcomment %}
             <div><dt>Last post</dt><dd>{% if c.days_since_last_post == 0 %}Today{% elif c.days_since_last_post == 1 %}Yesterday{% else %}{{ c.days_since_last_post }} days ago{% endif %}</dd></div>
         </dl>
         <div class="ig-legend mb-2" aria-hidden="true">
-            {% for s in c.series %}<span><span class="ig-dot ig-dot--{{ s.format }}"></span>{{ s.label }}</span>{% endfor %}
+            {% for s in c.series %}<span><span class="ig-dot" style="background: var({{ s.color_var }})"></span>{{ s.label }}</span>{% endfor %}
             <span><span class="ig-legend-median"></span>{{ c.rolling_days }}-day average</span>
         </div>
-        <div class="ig-chart-wrap"><canvas id="igCadenceChart" role="img" aria-label="Stacked bar chart of posts published each day over {{ active_window_label|lower }}, split by format, with a {{ c.rolling_days }}-day average line. Posted on {{ c.days_posted }} of {{ c.days }} days; longest gap {{ c.longest_gap }} days."></canvas></div>
+        <div class="ig-chart-wrap"><canvas id="igCadenceChart" role="img" aria-label="Stacked bar chart of posts published each day over {{ active_window_label|lower }}, split by {{ compare_label|lower }}, with a {{ c.rolling_days }}-day average line. Posted on {{ c.days_posted }} of {{ c.days }} days; longest gap {{ c.longest_gap }} days."></canvas></div>
     </div>
     {{ c|json_script:"igCadenceData" }}
     {% endif %}
@@ -408,7 +487,7 @@ with at least two formats posted.{% endcomment %}
                         <td>{{ w.title }}{% if w.partial %} <span class="text-muted small">(partial)</span>{% endif %}</td>
                         <td class="num">
                             {% if w.posts %}
-                            <span class="ig-fmt-split">{% for fmt, n in w.posts_by_format.items %}{% if n %}<span title="{{ n }} {{ fmt }}{{ n|pluralize }}"><span class="ig-dot ig-dot--{{ fmt }}"></span>{{ n }}</span>{% endif %}{% endfor %}</span>
+                            <span class="ig-fmt-split">{% for g in w.posts_by_group %}{% if g.posts %}<span title="{{ g.label }}: {{ g.posts }}"><span class="ig-dot" style="background: var({{ g.color_var }})"></span>{{ g.posts }}</span>{% endif %}{% endfor %}</span>
                             <strong>{{ w.posts }}</strong>
                             {% else %}0{% endif %}
                         </td>
@@ -428,10 +507,10 @@ with at least two formats posted.{% endcomment %}
 {% endif %}
 {% endwith %}
 
-<div class="card mb-4">
+<div class="card mb-4" id="posts">
     <div class="card-header d-flex flex-wrap justify-content-between align-items-center gap-2">
         <div>
-            <h5 class="mb-0">All posts</h5>
+            <h5 class="mb-0">{% if active_tag %}{{ active_tag.label }}{% else %}All posts{% endif %}</h5>
             <span class="text-muted small">
                 {% if page_obj.paginator.num_pages > 1 %}{{ page_obj.start_index }}–{{ page_obj.end_index }} of {{ total_posts }}{% else %}{{ total_posts }} post{{ total_posts|pluralize }}{% endif %} &middot; click a post for full details
             </span>
@@ -448,11 +527,26 @@ with at least two formats posted.{% endcomment %}
         </div>
     </div>
     <div class="card-body p-0">
+        {% if page_obj and post_fields %}
+        <form class="ig-bulkbar" id="igBulkBar" hidden action="{% url 'tickets:instagram_post_fields_set' %}" method="post">
+            {% csrf_token %}
+            <span class="ig-bulkbar-count"><span class="js-bulk-count">0</span> selected</span>
+            <label class="visually-hidden" for="igBulkField">Field</label>
+            <select class="form-select form-select-sm" id="igBulkField" name="field_id"></select>
+            <label class="visually-hidden" for="igBulkOption">Value</label>
+            <select class="form-select form-select-sm" id="igBulkOption" name="option_id"></select>
+            <button type="submit" class="btn btn-sm btn-primary">Apply</button>
+            <button type="button" class="btn btn-sm btn-link text-secondary js-bulk-cancel">Cancel</button>
+            <span class="ig-bulkbar-error js-bulk-error" role="alert"></span>
+        </form>
+        {{ field_options|json_script:"igFieldOptions" }}
+        {% endif %}
         {% if page_obj %}
         <div class="table-responsive">
             <table class="table table-hover mb-0 ig-table">
                 <thead>
                     <tr>
+                        {% if post_fields %}<th class="ig-check"><input type="checkbox" class="form-check-input js-select-all" aria-label="Select all posts on this page"></th>{% endif %}
                         <th class="num" style="width:2.5rem">#</th>
                         <th class="{% if active_sort == 'published' %}sorted{% endif %}">Post</th>
                         <th class="num{% if active_sort == 'reach' %} sorted{% endif %}">Reach</th>
@@ -468,6 +562,7 @@ with at least two formats posted.{% endcomment %}
                 <tbody>
                     {% for p in page_obj %}
                     <tr class="ig-post-row" data-detail-url="{% url 'tickets:instagram_post_detail' p.id %}" data-post-id="{{ p.id }}">
+                        {% if post_fields %}<td class="ig-check"><input type="checkbox" class="form-check-input js-select-post" value="{{ p.id }}" aria-label="Select this post"></td>{% endif %}
                         <td class="num" style="color:var(--text-tertiary)">{{ forloop.counter0|add:page_obj.start_index }}</td>
                         <td>
                             <div class="ig-post-cell">
@@ -475,6 +570,7 @@ with at least two formats posted.{% endcomment %}
                                 <div>
                                     <a href="{{ p.permalink|default:'#' }}" target="_blank" rel="noopener" class="ig-post-caption js-open-detail" data-detail-url="{% url 'tickets:instagram_post_detail' p.id %}" data-post-id="{{ p.id }}">{{ p.caption|default:"No caption" }}</a>
                                     <div class="ig-post-sub"><span class="ig-dot ig-dot--{{ p.format }}"></span>{{ p.format_label }} &middot; {{ p.published_at|date:"M j, Y" }}<span class="js-row-events">{% if p.events %} &middot; <i class="bi bi-calendar-event"></i> {{ p.events.0.name }}{% if p.events|length > 1 %} +{{ p.events|length|add:"-1" }}{% endif %}{% endif %}</span>{% if p.insights_status == 'unavailable' %} &middot; <span title="Instagram didn't return insights for this post">No insights</span>{% endif %}</div>
+                                    <div class="js-row-fields">{% for v in p.field_values %}<span class="ig-chip" title="{{ v.field }}"><span class="ig-dot" style="background: var({{ v.color_var }})"></span>{{ v.label }}</span>{% endfor %}</div>
                                 </div>
                             </div>
                         </td>
@@ -511,8 +607,8 @@ with at least two formats posted.{% endcomment %}
         {% else %}
         <div class="empty-state">
             <i class="bi bi-filter"></i>
-            <p>No posts of this format in this period.</p>
-            <a href="{{ all_formats_url }}" class="btn btn-outline-secondary">Show all formats</a>
+            <p>{% if active_tag %}No posts match these filters in this period.{% else %}No posts of this format in this period.{% endif %}</p>
+            <a href="{{ clear_filters_url }}" class="btn btn-outline-secondary">{% if active_tag %}Clear filters{% else %}Show all formats{% endif %}</a>
         </div>
         {% endif %}
     </div>
@@ -576,7 +672,7 @@ document.addEventListener('DOMContentLoaded', function () {
         var row = event.target.closest('.ig-post-row');
         if (!opener && row) {
             // Let the row's own controls (links, buttons) behave normally.
-            if (event.target.closest('a, button, select, input, label, form, .dropdown-menu')) return;
+            if (event.target.closest('a, button, select, input, label, form, .dropdown-menu, .ig-check')) return;
             opener = row;
         }
         if (!opener) return;
@@ -641,7 +737,130 @@ document.addEventListener('DOMContentLoaded', function () {
                       body.querySelector('.js-event-error'));
     });
 
+    // Custom fields. The panel's selects save on change and mirror onto the table row's
+    // chips; the charts are server-rendered, so the page reloads when the panel closes
+    // after a change. The bulk bar tags every checked row at once, then reloads.
+    var fieldsDirty = false;
+    function postFieldValue(url, mediaIds, fieldId, optionId, csrf) {
+        var data = new FormData();
+        mediaIds.forEach(function (id) { data.append('media_ids', id); });
+        data.append('field_id', fieldId);
+        data.append('option_id', optionId || '');
+        data.append('csrfmiddlewaretoken', csrf);
+        return fetch(url, { method: 'POST', body: data, credentials: 'same-origin', headers: { 'X-Requested-With': 'XMLHttpRequest' } })
+            .then(function (r) { return r.json().catch(function () { return { ok: false }; }); });
+    }
+
+    function syncRowFields(postId) {
+        var cell = document.querySelector('.ig-post-row[data-post-id="' + postId + '"] .js-row-fields');
+        if (!cell) return;
+        cell.textContent = '';
+        body.querySelectorAll('.js-field-select').forEach(function (select) {
+            if (!select.value) return;
+            var option = select.options[select.selectedIndex];
+            var chip = document.createElement('span');
+            chip.className = 'ig-chip';
+            chip.title = select.dataset.fieldName;
+            var dot = document.createElement('span');
+            dot.className = 'ig-dot';
+            dot.style.background = 'var(' + option.dataset.colorVar + ')';
+            chip.append(dot, option.textContent);
+            cell.append(chip);
+        });
+    }
+
+    body.addEventListener('change', function (event) {
+        var select = event.target.closest('.js-field-select');
+        if (!select) return;
+        var wrap = body.querySelector('.igd-fields');
+        var status = select.parentNode.querySelector('.igd-field-status');
+        var postId = body.querySelector('.igd').dataset.postId;
+        status.textContent = 'Saving\u2026';
+        postFieldValue(wrap.dataset.url, [postId], select.dataset.fieldId, select.value, wrap.dataset.csrf)
+            .then(function (res) {
+                if (!res.ok) { status.textContent = res.error || 'Not saved'; return; }
+                status.textContent = 'Saved';
+                fieldsDirty = true;
+                syncRowFields(postId);
+            })
+            .catch(function () { status.textContent = 'Not saved'; });
+    });
+
+    var bulk = document.getElementById('igBulkBar');
+    var fieldOptionsEl = document.getElementById('igFieldOptions');
+    if (bulk && fieldOptionsEl) {
+        var fieldsData = JSON.parse(fieldOptionsEl.textContent);
+        var fieldSelect = document.getElementById('igBulkField');
+        var optionSelect = document.getElementById('igBulkOption');
+        var bulkError = bulk.querySelector('.js-bulk-error');
+        var addOption = function (select, value, label) {
+            var option = document.createElement('option');
+            option.value = value;
+            option.textContent = label;
+            select.appendChild(option);
+        };
+        fieldsData.forEach(function (f) { addOption(fieldSelect, f.id, f.name); });
+        var fillOptions = function () {
+            optionSelect.textContent = '';
+            var field = fieldsData.find(function (f) { return String(f.id) === fieldSelect.value; });
+            (field ? field.options : []).forEach(function (o) { addOption(optionSelect, o.id, o.label); });
+            addOption(optionSelect, '', 'Clear value');
+        };
+        fieldSelect.addEventListener('change', fillOptions);
+        fillOptions();
+
+        var boxes = function () { return Array.prototype.slice.call(document.querySelectorAll('.js-select-post')); };
+        var selectedIds = function () { return boxes().filter(function (b) { return b.checked; }).map(function (b) { return b.value; }); };
+        var selectAll = document.querySelector('.js-select-all');
+        var refreshBulk = function () {
+            var n = selectedIds().length;
+            var total = boxes().length;
+            bulk.hidden = n === 0;
+            bulk.querySelector('.js-bulk-count').textContent = n;
+            bulkError.textContent = '';
+            if (selectAll) {
+                selectAll.checked = n > 0 && n === total;
+                selectAll.indeterminate = n > 0 && n < total;
+            }
+        };
+        document.addEventListener('change', function (event) {
+            if (event.target.matches('.js-select-all')) {
+                boxes().forEach(function (b) { b.checked = event.target.checked; });
+                refreshBulk();
+            } else if (event.target.matches('.js-select-post')) {
+                refreshBulk();
+            }
+        });
+        bulk.querySelector('.js-bulk-cancel').addEventListener('click', function () {
+            boxes().forEach(function (b) { b.checked = false; });
+            refreshBulk();
+        });
+        bulk.addEventListener('submit', function (event) {
+            event.preventDefault();
+            var ids = selectedIds();
+            if (!ids.length || !fieldSelect.value) return;
+            var submit = bulk.querySelector('[type=submit]');
+            submit.disabled = true;
+            bulkError.textContent = '';
+            postFieldValue(bulk.getAttribute('action'), ids, fieldSelect.value, optionSelect.value,
+                           bulk.querySelector('[name=csrfmiddlewaretoken]').value)
+                .then(function (res) {
+                    if (!res.ok) {
+                        submit.disabled = false;
+                        bulkError.textContent = res.error || 'Could not save. Try again.';
+                        return;
+                    }
+                    window.location.reload();
+                })
+                .catch(function () {
+                    submit.disabled = false;
+                    bulkError.textContent = 'Could not save. Try again.';
+                });
+        });
+    }
+
     panel.addEventListener('hidden.bs.offcanvas', function () {
+        if (fieldsDirty) { window.location.reload(); return; }
         requestToken++;
         body.querySelectorAll('video').forEach(function (video) { video.pause(); });
         body.innerHTML = '';
@@ -654,7 +873,7 @@ document.addEventListener('DOMContentLoaded', function () {
 // pane would measure 0x0.
 window.igCharts = window.igCharts || {};
 window.igCharts.cadence = function () {
-    // Posts per day: stacked by format, with a trailing average line on the same
+    // Posts per day: stacked by the compare dimension (format or a custom field), with a trailing average line on the same
     // (posts) axis.
     var el = document.getElementById('igCadenceData');
     var canvas = document.getElementById('igCadenceChart');
@@ -663,7 +882,7 @@ window.igCharts.cadence = function () {
 
     var isDark = document.documentElement.getAttribute('data-theme') === 'dark';
     var styles = getComputedStyle(document.querySelector('.ig-root'));
-    var fmtColor = function (fmt) { return styles.getPropertyValue('--fmt-' + fmt).trim(); };
+    var seriesColor = function (s) { return styles.getPropertyValue(s.color_var).trim(); };
     var gridColor = isDark ? 'rgba(255,255,255,0.08)' : 'rgba(0,0,0,0.06)';
     var tickColor = isDark ? '#8C8884' : '#5C5A57';
     var avgColor = isDark ? '#B5B1AC' : '#6E6B68';
@@ -675,7 +894,7 @@ window.igCharts.cadence = function () {
             type: 'bar',
             label: s.label,
             data: s.data,
-            backgroundColor: fmtColor(s.format),
+            backgroundColor: seriesColor(s),
             borderRadius: 2,
             borderSkipped: 'start',
             borderWidth: { top: 2 },
@@ -740,7 +959,7 @@ window.igCharts.reach = function () {
 
     var isDark = document.documentElement.getAttribute('data-theme') === 'dark';
     var styles = getComputedStyle(document.querySelector('.ig-root'));
-    var fmtColor = function (fmt) { return styles.getPropertyValue('--fmt-' + fmt).trim(); };
+    var seriesColor = function (s) { return styles.getPropertyValue(s.color_var).trim(); };
     var gridColor = isDark ? 'rgba(255,255,255,0.08)' : 'rgba(0,0,0,0.06)';
     var tickColor = isDark ? '#8C8884' : '#5C5A57';
     var medianColor = isDark ? '#7A7672' : '#9A9794';
@@ -753,7 +972,7 @@ window.igCharts.reach = function () {
             type: 'bar',
             label: s.label,
             data: s.data,
-            backgroundColor: fmtColor(s.format),
+            backgroundColor: seriesColor(s),
             // A numeric radius on a stacked chart rounds only the ends of the stack;
             // the 2px surface-coloured top edge separates stacked format segments.
             borderRadius: 4,
@@ -795,7 +1014,7 @@ window.igCharts.reach = function () {
                     callbacks: {
                         title: function (items) {
                             var m = chart.meta[items[0].dataIndex];
-                            return m.format + ' \u00b7 ' + m.date;
+                            return (m.group ? m.group + ' \u00b7 ' : '') + m.format + ' \u00b7 ' + m.date;
                         },
                         label: function (item) { return 'Reach: ' + nf.format(item.raw); },
                         afterLabel: function (item) {

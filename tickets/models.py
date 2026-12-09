@@ -2891,9 +2891,21 @@ class EventTalent(models.Model):
 
 
 class CustomField(models.Model):
-    """Definition of a custom field (e.g. Event Type) shown as dropdown; scoped per organization."""
+    """Definition of a custom field (e.g. Event Type) shown as dropdown; scoped per organization.
+
+    ``applies_to`` says which kind of record the field describes: events (the
+    original use, shown on event forms) or organic Instagram posts (categorized on the
+    Instagram Content page). Event-side code must filter on ``APPLIES_TO_EVENT`` so
+    post fields never appear on event forms.
+    """
     FIELD_TYPE_CHOICES = [
         ('dropdown', 'Dropdown'),
+    ]
+    APPLIES_TO_EVENT = 'event'
+    APPLIES_TO_INSTAGRAM_POST = 'instagram_post'
+    APPLIES_TO_CHOICES = [
+        (APPLIES_TO_EVENT, 'Event'),
+        (APPLIES_TO_INSTAGRAM_POST, 'Instagram post'),
     ]
     organization = models.ForeignKey(
         Organization,
@@ -2902,6 +2914,9 @@ class CustomField(models.Model):
     )
     name = models.CharField(max_length=100)
     field_type = models.CharField(max_length=20, choices=FIELD_TYPE_CHOICES, default='dropdown')
+    applies_to = models.CharField(
+        max_length=20, choices=APPLIES_TO_CHOICES, default=APPLIES_TO_EVENT, db_index=True,
+    )
     order = models.PositiveSmallIntegerField(default=0)
     required = models.BooleanField(
         default=False,
@@ -3560,6 +3575,42 @@ class InstagramPostEvent(BaseModel):
 
     def __str__(self):
         return f"InstagramPostEvent {self.ig_media_id} -> {self.event_id}"
+
+
+class InstagramPostCustomFieldValue(BaseModel):
+    """The option an org picked for one of its Instagram-post custom fields on one post.
+
+    Like ``InstagramPostEvent``, the post itself isn't stored, only its media id. At
+    most one value per post per field (single-choice), so every post falls in exactly
+    one group when the content page compares by that field. Clearing a value deletes
+    the row.
+    """
+
+    organization = models.ForeignKey(
+        Organization, on_delete=models.CASCADE, related_name='instagram_post_field_values',
+    )
+    ig_media_id = models.CharField(max_length=64)
+    custom_field = models.ForeignKey(
+        CustomField, on_delete=models.CASCADE, related_name='instagram_post_values',
+    )
+    custom_field_option = models.ForeignKey(
+        CustomFieldOption, on_delete=models.CASCADE, related_name='instagram_post_values',
+    )
+    set_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True,
+        related_name='+',
+    )
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=['organization', 'ig_media_id', 'custom_field'],
+                name='uniq_ig_post_field_value',
+            ),
+        ]
+
+    def __str__(self):
+        return f"{self.ig_media_id} - {self.custom_field_id}: {self.custom_field_option_id}"
 
 
 class SaleableTicketType(BaseModel):

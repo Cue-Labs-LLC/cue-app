@@ -1351,7 +1351,8 @@ class EventForm(EventDateTimeFormMixin, forms.ModelForm):
         # Add a ChoiceField per dropdown custom field (org-scoped)
         if organization is not None:
             dropdown_fields = CustomField.objects.filter(
-                field_type='dropdown', organization=organization
+                field_type='dropdown', organization=organization,
+                applies_to=CustomField.APPLIES_TO_EVENT,
             ).prefetch_related('options').order_by('order', 'name')
         else:
             dropdown_fields = []
@@ -2085,6 +2086,21 @@ class CustomFieldForm(forms.ModelForm):
             Field('name'),
             Field('required'),
         )
+
+
+class InstagramPostFieldForm(forms.ModelForm):
+    """Name of an org-defined custom field for categorizing Instagram posts."""
+    class Meta:
+        model = CustomField
+        fields = ['name']
+        labels = {'name': 'Field name'}
+        help_texts = {'name': 'For example "Content pillar" or "Campaign".'}
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.helper = FormHelper()
+        self.helper.form_tag = False
+        self.helper.layout = Layout(Field('name'))
 
 
 CustomFieldOptionFormSet = inlineformset_factory(

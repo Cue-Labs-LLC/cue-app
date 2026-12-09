@@ -35,8 +35,16 @@ from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_http_methods
 
 from ..feature_flags import instagram_dm_agent_enabled
-from ..forms import OrgFAQForm
-from ..models import InstagramConversation, InstagramMessage, Organization, OrgFAQ
+from ..forms import CustomFieldOptionFormSet, InstagramPostFieldForm, OrgFAQForm
+from ..models import (
+    CustomField,
+    CustomFieldOption,
+    InstagramConversation,
+    InstagramMessage,
+    InstagramPostCustomFieldValue,
+    Organization,
+    OrgFAQ,
+)
 from ..services.instagram import (
     exchange_for_long_lived_instagram_token,
     exchange_instagram_code_for_token,
@@ -476,12 +484,15 @@ def instagram_content_insights(request):
     """Organic Instagram content performance: posts, reels, and format comparison."""
     from ..services.instagram import InstagramGraphAPIError
     from ..services.instagram.content_insights import (
+        COMPARE_FORMAT,
         DEFAULT_GROUP,
         DEFAULT_SORT,
         DEFAULT_WINDOW,
         FORMAT_LABELS,
         GROUPS,
         SORTS,
+        UNTAGGED_KEY,
+        UNTAGGED_LABEL,
         WINDOW_CHOICES,
         InstagramContentInsightsCalculator,
     )
@@ -493,6 +504,8 @@ def instagram_content_insights(request):
         sort=request.GET.get('sort'),
         fmt=request.GET.get('format'),
         group=request.GET.get('group'),
+        compare=request.GET.get('compare'),
+        tag=request.GET.get('tag'),
     )
     connected = bool(org.instagram_page_access_token and org.instagram_business_account_id)
 
@@ -513,9 +526,12 @@ def instagram_content_insights(request):
         'format': calculator.format_filter,
         'group': calculator.group,
         'sort': calculator.sort,
+        'compare': calculator.compare,
+        'tag': calculator.tag,
     }
     defaults = {
         'window': DEFAULT_WINDOW, 'format': '', 'group': DEFAULT_GROUP, 'sort': DEFAULT_SORT,
+        'compare': COMPARE_FORMAT, 'tag': '',
     }
 
     def link(anchor='', **changes):
@@ -545,6 +561,40 @@ def instagram_content_insights(request):
 
     format_links = [('', 'All', link(format=''))] + [
         (key, label, link(format=key)) for key, label in FORMAT_LABELS.items()
+    ]
+
+    # Custom fields: "Compare by" re-splits the charts and breakdown tiles (links jump
+    # back to the chart); the tag filter narrows the page to one value (or to posts
+    # with none, for catching up on tagging).
+    post_fields = calculator.post_fields
+    compare_links = [(COMPARE_FORMAT, 'Format', link('#trends', compare=COMPARE_FORMAT))] + [
+        (str(f.pk), f.name, link('#trends', compare=str(f.pk))) for f in post_fields
+    ]
+    tag_groups = [
+        {
+            'field': f,
+            'links': [
+                (str(o.pk), o.label, link(tag=str(o.pk))) for o in f.options.all()
+            ] + [(f'{UNTAGGED_KEY}-{f.pk}', UNTAGGED_LABEL, link(tag=f'{UNTAGGED_KEY}-{f.pk}'))],
+        }
+        for f in post_fields
+    ]
+    active_tag = calculator.tag_filter
+    # The breakdown tiles only mean something with 2+ groups, and not when the page is
+    # already filtered down to one value of the compared dimension.
+    compare_field = calculator.compare_field
+    show_breakdown = bool(data) and len(data['formats']) > 1 and not (
+        (compare_field is None and calculator.format_filter)
+        or (compare_field is not None and active_tag and active_tag['field'].pk == compare_field.pk)
+    )
+    # Each breakdown tile links to the page filtered to its group.
+    for tile in (data['formats'] if data else []):
+        tile['filter_url'] = link(tag=tile['tag']) if tile.get('tag') else link(format=tile['key'])
+    # Field/option choices for the posts table's bulk-tag bar.
+    field_options = [
+        {'id': f.pk, 'name': f.name,
+         'options': [{'id': o.pk, 'label': o.label} for o in f.options.all()]}
+        for f in post_fields
     ]
 
     # Paginate the posts list. Each filter/sort link resets to page 1 naturally because
@@ -582,6 +632,17 @@ def instagram_content_insights(request):
         'current_url': link(),
         'refresh_url': link() + ('&' if link() != '?' else '') + 'refresh=1',
         'all_formats_url': link(format=''),
+        'clear_filters_url': link(format='', tag=''),
+        'post_fields': post_fields,
+        'compare_links': compare_links,
+        'active_compare': calculator.compare,
+        'compare_label': calculator.compare_label,
+        'compare_is_field': compare_field is not None,
+        'tag_groups': tag_groups,
+        'active_tag': active_tag,
+        'clear_tag_url': link(tag=''),
+        'field_options': field_options,
+        'show_breakdown': show_breakdown,
         'has_chart': bool(data and data['chart']['labels']),
         'page_obj': page_obj,
         'pagination_base': pagination_base,
@@ -726,6 +787,222 @@ def _is_uuid(value):
     except (TypeError, ValueError):
         return False
     return True
+
+
+# ---------------------------------------------------------------------------
+# Custom fields for Instagram posts
+#
+# Org-defined single-choice fields (``CustomField`` with
+# ``applies_to='instagram_post'``) that categorize posts, e.g. "Content pillar". Admins
+# and Social Content Creators both manage them from the Instagram Content page (creators
+# can't reach Settings), and the page can compare or filter its charts by them.
+# ---------------------------------------------------------------------------
+
+# Most posts one bulk-tag request may touch (a posts-table page is 25).
+MAX_TAG_MEDIA_IDS = 100
+
+
+def _org_post_fields(org):
+    return CustomField.objects.filter(
+        organization=org, applies_to=CustomField.APPLIES_TO_INSTAGRAM_POST,
+    )
+
+
+@login_required
+@require_org
+@require_social_content_access
+@require_instagram_feature
+@require_http_methods(["POST"])
+def instagram_post_fields_set(request):
+    """Set (or clear, with a blank ``option_id``) one custom field on one or more posts.
+
+    Posts: repeated ``media_ids``. Setting a value requires every post to be in the
+    org's recent Instagram pull; clearing doesn't (the post may have aged out). Answers
+    JSON for AJAX, otherwise redirects back to a safe ``next``.
+    """
+    from ..services.instagram import InstagramGraphAPIError
+    from ..services.instagram.content_insights import InstagramContentInsightsCalculator
+
+    org = get_organization(request)
+    next_url = request.POST.get('next') or ''
+    back = next_url if next_url.startswith('/') and not next_url.startswith('//') else \
+        reverse('tickets:instagram_content_insights')
+
+    def fail(message, status=400):
+        if _is_ajax(request):
+            return JsonResponse({'ok': False, 'error': message}, status=status)
+        messages.error(request, message)
+        return redirect(back)
+
+    media_ids = list(dict.fromkeys(m.strip() for m in request.POST.getlist('media_ids') if m.strip()))
+    if not media_ids:
+        return fail('Pick at least one post.')
+    if len(media_ids) > MAX_TAG_MEDIA_IDS:
+        return fail(f'Tag at most {MAX_TAG_MEDIA_IDS} posts at a time.')
+    if any(len(m) > 64 for m in media_ids):
+        return fail('Unknown post.')
+
+    field_id = request.POST.get('field_id', '')
+    field = _org_post_fields(org).filter(pk=field_id).first() if field_id.isdigit() else None
+    if field is None:
+        return fail('Pick a field.', status=404)
+
+    option_id = request.POST.get('option_id', '').strip()
+    option = None
+    if option_id:
+        option = (CustomFieldOption.objects.filter(custom_field=field, pk=option_id).first()
+                  if option_id.isdigit() else None)
+        if option is None:
+            return fail('Pick one of this field\'s options.', status=404)
+        if not (org.instagram_page_access_token and org.instagram_business_account_id):
+            return fail('Connect Instagram first.')
+        try:
+            known = {p['id'] for p in InstagramContentInsightsCalculator(org).raw_posts()}
+        except InstagramGraphAPIError:
+            return fail("Couldn't reach Instagram to verify these posts. Try again.", status=502)
+        if any(m not in known for m in media_ids):
+            return fail("That post isn't in your recent Instagram posts.", status=404)
+
+    with transaction.atomic():
+        InstagramPostCustomFieldValue.objects.filter(
+            organization=org, custom_field=field, ig_media_id__in=media_ids,
+        ).delete()
+        if option is not None:
+            InstagramPostCustomFieldValue.objects.bulk_create([
+                InstagramPostCustomFieldValue(
+                    organization=org, ig_media_id=media_id, custom_field=field,
+                    custom_field_option=option, set_by=request.user,
+                )
+                for media_id in media_ids
+            ])
+
+    if _is_ajax(request):
+        option_payload = None
+        if option is not None:
+            index = list(field.options.values_list('pk', flat=True)).index(option.pk)
+            option_payload = {
+                'id': option.pk,
+                'label': option.label,
+                'color_var': InstagramContentInsightsCalculator.option_color_var(index),
+            }
+        return JsonResponse({
+            'ok': True,
+            'updated': len(media_ids),
+            'field': {'id': field.pk, 'name': field.name},
+            'option': option_payload,
+        })
+    count = len(media_ids)
+    if option is not None:
+        messages.success(request, f'Set {field.name} to "{option.label}" on {count} post{"s" if count != 1 else ""}.')
+    else:
+        messages.success(request, f'Cleared {field.name} on {count} post{"s" if count != 1 else ""}.')
+    return redirect(back)
+
+
+@login_required
+@require_org
+@require_social_content_access
+@require_instagram_feature
+@require_http_methods(["GET"])
+def instagram_post_field_list(request):
+    """The org's Instagram-post custom fields, with how many posts use each option."""
+    org = get_organization(request)
+    fields = list(_org_post_fields(org).prefetch_related('options'))
+    usage = {
+        (row['custom_field'], row['custom_field_option']): row['n']
+        for row in (InstagramPostCustomFieldValue.objects
+                    .filter(organization=org, custom_field__in=fields)
+                    .values('custom_field', 'custom_field_option')
+                    .annotate(n=Count('id')))
+    }
+    from ..services.instagram.content_insights import InstagramContentInsightsCalculator
+    rows = []
+    for field in fields:
+        options = [
+            {
+                'option': option,
+                'posts': usage.get((field.pk, option.pk), 0),
+                'color_var': InstagramContentInsightsCalculator.option_color_var(i),
+            }
+            for i, option in enumerate(field.options.all())
+        ]
+        rows.append({
+            'field': field,
+            'options': options,
+            'tagged_posts': sum(o['posts'] for o in options),
+        })
+    return render(request, 'tickets/instagram_post_fields.html', {'rows': rows})
+
+
+@login_required
+@require_org
+@require_social_content_access
+@require_instagram_feature
+@require_http_methods(["GET", "POST"])
+def instagram_post_field_form(request, field_id=None):
+    """Create (no ``field_id``) or edit an Instagram-post custom field and its options.
+
+    Options are ordered as they appear on the form; removing an option clears it from
+    every post tagged with it.
+    """
+    org = get_organization(request)
+    field = (get_object_or_404(_org_post_fields(org), pk=field_id)
+             if field_id is not None else None)
+    if request.method == 'POST':
+        form = InstagramPostFieldForm(request.POST, instance=field)
+        formset = CustomFieldOptionFormSet(request.POST, instance=field or CustomField())
+        if form.is_valid() and formset.is_valid():
+            kept = [
+                f for f in formset.forms
+                if f.cleaned_data and not f.cleaned_data.get('DELETE')
+                and (f.cleaned_data.get('label') or '').strip()
+            ]
+            if not kept:
+                form.add_error(None, 'Add at least one option.')
+            else:
+                with transaction.atomic():
+                    obj = form.save(commit=False)
+                    if field is None:
+                        obj.organization = org
+                        obj.field_type = 'dropdown'
+                        obj.applies_to = CustomField.APPLIES_TO_INSTAGRAM_POST
+                        obj.order = _org_post_fields(org).count()
+                    obj.save()
+                    formset.instance = obj
+                    formset.save()
+                    # Options keep the order they appear in on the form (unchanged
+                    # rows aren't re-saved by the formset, so update them directly).
+                    for position, option_form in enumerate(kept):
+                        if option_form.instance.pk and option_form.instance.order != position:
+                            CustomFieldOption.objects.filter(pk=option_form.instance.pk).update(order=position)
+                messages.success(
+                    request,
+                    f'Field "{obj.name}" {"updated" if field is not None else "created"}.',
+                )
+                return redirect('tickets:instagram_post_field_list')
+    else:
+        form = InstagramPostFieldForm(instance=field)
+        formset = CustomFieldOptionFormSet(instance=field or CustomField())
+    return render(request, 'tickets/instagram_post_field_form.html', {
+        'form': form,
+        'formset': formset,
+        'field': field,
+    })
+
+
+@login_required
+@require_org
+@require_social_content_access
+@require_instagram_feature
+@require_http_methods(["POST"])
+def instagram_post_field_delete(request, field_id):
+    """Delete a field; its options and every post's value for it go with it."""
+    org = get_organization(request)
+    field = get_object_or_404(_org_post_fields(org), pk=field_id)
+    name = field.name
+    field.delete()
+    messages.success(request, f'Field "{name}" deleted.')
+    return redirect('tickets:instagram_post_field_list')
 
 
 @login_required

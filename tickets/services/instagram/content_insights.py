@@ -15,6 +15,12 @@ before that scope was requested still gets the post list + like/comment counts (
 come from the media node under ``instagram_business_basic``), and the page asks the
 organizer to reconnect for the rest.
 
+Organizers can define their own single-choice custom fields for posts (e.g. "Content
+pillar": Lineup / BTS / Recap). Values are stored per media id
+(``InstagramPostCustomFieldValue``) and attached to the rows on every request, so the
+charts and breakdown can be split by a field's options (``compare``) or narrowed to one
+value (``tag``) without touching the cached Graph pull.
+
 Pattern: ``InstagramContentInsightsCalculator(org, window=..., sort=...).calculate()``.
 """
 
@@ -111,6 +117,16 @@ GROUPS = OrderedDict([
     ('month', 'Month'),
 ])
 DEFAULT_GROUP = 'post'
+
+# "Compare by": the dimension the charts and breakdown tiles are split on. Either the
+# post format or the id (as a string) of one of the org's Instagram-post custom fields.
+COMPARE_FORMAT = 'format'
+# Custom-field options are coloured from a fixed categorical palette (CSS variables
+# ``--opt-0`` .. ``--opt-7`` on the page), assigned by option order; posts without a
+# value share the neutral ``--opt-none``.
+OPTION_COLOR_SLOTS = 8
+UNTAGGED_KEY = 'none'
+UNTAGGED_LABEL = 'Untagged'
 
 # The detail panel's "How it compares" needs this many peer posts in a group before it
 # shows a typical value for it — below that, one post decides the median.
@@ -209,13 +225,165 @@ def _sum(values):
 class InstagramContentInsightsCalculator:
     """Per-post and per-format organic metrics for one org's Instagram account."""
 
-    def __init__(self, organization, window=None, sort=None, fmt=None, group=None, client=None):
+    def __init__(self, organization, window=None, sort=None, fmt=None, group=None,
+                 compare=None, tag=None, client=None):
         self.organization = organization
         self.window, self.window_label, self.window_days = resolve_window(window)
         self.sort = sort if sort in SORTS else DEFAULT_SORT
         self.format_filter = fmt if fmt in FORMAT_LABELS else ''
         self.group = group if group in GROUPS else DEFAULT_GROUP
+        self._compare_raw = str(compare or '')
+        self._tag_raw = str(tag or '')
         self._client = client
+        self._post_fields = None
+
+    # -- custom fields -----------------------------------------------------------
+
+    @property
+    def post_fields(self):
+        """The org's Instagram-post custom fields (options prefetched), in display order."""
+        if self._post_fields is None:
+            from ...models import CustomField
+            self._post_fields = list(
+                CustomField.objects
+                .filter(organization=self.organization,
+                        applies_to=CustomField.APPLIES_TO_INSTAGRAM_POST)
+                .prefetch_related('options')
+            )
+        return self._post_fields
+
+    def _field(self, field_id):
+        return next((f for f in self.post_fields if str(f.pk) == str(field_id)), None)
+
+    @property
+    def compare_field(self):
+        """The custom field the charts are split by, or ``None`` for format."""
+        if not self._compare_raw or self._compare_raw == COMPARE_FORMAT:
+            return None
+        return self._field(self._compare_raw)
+
+    @property
+    def compare(self):
+        field = self.compare_field
+        return str(field.pk) if field else COMPARE_FORMAT
+
+    @property
+    def compare_label(self):
+        field = self.compare_field
+        return field.name if field else 'Format'
+
+    @property
+    def tag_filter(self):
+        """``{'key', 'field', 'option', 'label'}`` for the active value filter, or ``None``.
+
+        ``tag`` is an option id (posts with that value) or ``none-<field id>`` (posts
+        with no value for that field). Anything else is ignored.
+        """
+        raw = self._tag_raw
+        if not raw:
+            return None
+        if raw.startswith(f'{UNTAGGED_KEY}-'):
+            field = self._field(raw[len(UNTAGGED_KEY) + 1:])
+            if field is None:
+                return None
+            return {
+                'key': f'{UNTAGGED_KEY}-{field.pk}', 'field': field, 'option': None,
+                'label': f'{field.name}: {UNTAGGED_LABEL}',
+            }
+        for field in self.post_fields:
+            for option in field.options.all():
+                if str(option.pk) == raw:
+                    return {
+                        'key': str(option.pk), 'field': field, 'option': option,
+                        'label': f'{field.name}: {option.label}',
+                    }
+        return None
+
+    @property
+    def tag(self):
+        active = self.tag_filter
+        return active['key'] if active else ''
+
+    @staticmethod
+    def option_color_var(index):
+        return f'--opt-{index % OPTION_COLOR_SLOTS}'
+
+    def _option_colors(self):
+        return {
+            option.pk: self.option_color_var(i)
+            for field in self.post_fields
+            for i, option in enumerate(field.options.all())
+        }
+
+    def _attach_fields(self, posts):
+        """Add each post's custom field values (one query for all posts).
+
+        ``fields`` maps field id -> option; ``field_values`` is the display list in
+        field order.
+        """
+        from ...models import InstagramPostCustomFieldValue
+
+        fields = self.post_fields
+        values = {}
+        if fields and posts:
+            options = {o.pk: o for f in fields for o in f.options.all()}
+            rows = (InstagramPostCustomFieldValue.objects
+                    .filter(organization=self.organization,
+                            custom_field__in=[f.pk for f in fields],
+                            ig_media_id__in=[p['id'] for p in posts])
+                    .values_list('ig_media_id', 'custom_field_id', 'custom_field_option_id'))
+            for media_id, field_id, option_id in rows:
+                option = options.get(option_id)
+                if option is not None and option.custom_field_id == field_id:
+                    values.setdefault(media_id, {})[field_id] = option
+        colors = self._option_colors() if values else {}
+        for post in posts:
+            post['fields'] = values.get(post['id'], {})
+            post['field_values'] = [
+                {
+                    'field_id': f.pk,
+                    'field': f.name,
+                    'option_id': post['fields'][f.pk].pk,
+                    'label': post['fields'][f.pk].label,
+                    'color_var': colors.get(post['fields'][f.pk].pk, '--opt-none'),
+                }
+                for f in fields if f.pk in post['fields']
+            ]
+
+    def _matches_tag(self, post):
+        active = self.tag_filter
+        if active is None:
+            return True
+        current = post['fields'].get(active['field'].pk)
+        if active['option'] is None:
+            return current is None
+        return current is not None and current.pk == active['option'].pk
+
+    def _groups(self):
+        """The groups the charts and breakdown are split into for the active compare
+        dimension: ``([{'key', 'label', 'color_var', ...}], key_of)``."""
+        field = self.compare_field
+        if field is None:
+            groups = [
+                {'key': fmt, 'format': fmt, 'label': label, 'color_var': f'--fmt-{fmt}'}
+                for fmt, label in FORMAT_LABELS.items()
+            ]
+            return groups, lambda post: post['format']
+        groups = [
+            {'key': str(option.pk), 'label': option.label,
+             'color_var': self.option_color_var(i), 'tag': str(option.pk)}
+            for i, option in enumerate(field.options.all())
+        ]
+        groups.append({
+            'key': UNTAGGED_KEY, 'label': UNTAGGED_LABEL, 'color_var': '--opt-none',
+            'tag': f'{UNTAGGED_KEY}-{field.pk}', 'untagged': True,
+        })
+
+        def key_of(post):
+            option = post['fields'].get(field.pk)
+            return str(option.pk) if option is not None else UNTAGGED_KEY
+
+        return groups, key_of
 
     @property
     def client(self):
@@ -240,6 +408,7 @@ class InstagramContentInsightsCalculator:
         truncated = dropped is not None and dropped >= cutoff
         posts = [self._build_row(item, raw['followers']) for item in in_window]
         self._attach_events(posts)
+        self._attach_fields(posts)
         posts_with_insights = [p for p in posts if p['has_insights']]
 
         median_reach = None
@@ -252,7 +421,11 @@ class InstagramContentInsightsCalculator:
                 if median_reach and post['reach'] is not None else None
             )
 
-        visible = [p for p in posts if not self.format_filter or p['format'] == self.format_filter]
+        visible = [
+            p for p in posts
+            if (not self.format_filter or p['format'] == self.format_filter)
+            and self._matches_tag(p)
+        ]
         # The weekly roll-up feeds the always-visible weekly table; the chart reuses it
         # (or a monthly one) when grouped.
         weeks = self._periods(visible, raw['fetched_at'], 'week')
@@ -282,7 +455,22 @@ class InstagramContentInsightsCalculator:
             'max_posts': MAX_POSTS,
             'post_count': len(posts),
             'totals': self._totals(posts, posts_with_insights, median_reach, raw['followers']),
-            'formats': self._format_breakdown(posts_with_insights, posts),
+            # Per-group tiles for the compare dimension (format or a custom field).
+            # Comparing by format covers every post, like the KPIs; comparing by a
+            # field follows the format filter, so "Recaps vs BTS among reels" works.
+            'formats': (
+                self._breakdown(posts_with_insights, posts)
+                if self.compare_field is None else
+                self._breakdown(
+                    [p for p in posts_with_insights
+                     if not self.format_filter or p['format'] == self.format_filter],
+                    [p for p in posts
+                     if not self.format_filter or p['format'] == self.format_filter],
+                )
+            ),
+            'compare': {'key': self.compare, 'label': self.compare_label},
+            'post_fields': self.post_fields,
+            'active_tag': self.tag_filter,
             'posts': self._sorted(visible),
             'top_posts': top_posts,
             # The chart follows the format filter (like the posts table); its dashed
@@ -326,10 +514,18 @@ class InstagramContentInsightsCalculator:
                 'median_engagement_rate': round(statistics.median(rates), 1) if rates else None,
             }
 
-        benchmarks = [b for b in (
+        candidates = [
             benchmark('All posts', measured),
             benchmark(f"{FORMAT_LABELS[post['format']]}", [p for p in measured if p['format'] == post['format']]),
-        ) if b]
+        ]
+        # One more row per custom field value on the post ("Recap" posts).
+        for value in post['field_values']:
+            candidates.append(benchmark(value['label'], [
+                p for p in measured
+                if p['fields'].get(value['field_id']) is not None
+                and p['fields'][value['field_id']].pk == value['option_id']
+            ]))
+        benchmarks = [b for b in candidates if b]
 
         # Hook rate is reels-only, so it's compared with the other reels' median.
         peer_hooks = [
@@ -348,6 +544,19 @@ class InstagramContentInsightsCalculator:
             'slides': self._carousel_slides(post) if post['format'] == FORMAT_CAROUSEL else [],
             'followers': data['followers'],
             'window_label': self.window_label,
+            # One select per custom field in the panel, current value preselected.
+            'field_choices': [
+                {
+                    'field': field,
+                    'current': post['fields'][field.pk].pk if field.pk in post['fields'] else None,
+                    'options': [
+                        {'id': option.pk, 'label': option.label,
+                         'color_var': self.option_color_var(i)}
+                        for i, option in enumerate(field.options.all())
+                    ],
+                }
+                for field in self.post_fields
+            ],
         }
 
     def _carousel_slides(self, post):
@@ -389,6 +598,7 @@ class InstagramContentInsightsCalculator:
                 items.append(item)
         rows = [self._build_row(item, followers) for item in items]
         self._attach_events(rows)
+        self._attach_fields(rows)
         reaches = [
             item['insights']['reach'] for item in raw['posts']
             if item.get('insights_status') == INSIGHTS_OK
@@ -675,18 +885,20 @@ class InstagramContentInsightsCalculator:
             'comments': _sum(p['comments'] for p in posts),
         }
 
-    def _format_breakdown(self, measured, posts):
+    def _breakdown(self, measured, posts):
+        """One row per compare group (format, or a custom field's options + Untagged)
+        that has posts."""
+        groups, key_of = self._groups()
         rows = []
-        for fmt, label in FORMAT_LABELS.items():
-            fmt_all = [p for p in posts if p['format'] == fmt]
+        for group in groups:
+            fmt_all = [p for p in posts if key_of(p) == group['key']]
             if not fmt_all:
                 continue
-            fmt_measured = [p for p in measured if p['format'] == fmt]
+            fmt_measured = [p for p in measured if key_of(p) == group['key']]
             reach = _sum(p['reach'] for p in fmt_measured)
             interactions = _sum(p['interactions'] for p in fmt_measured)
             rows.append({
-                'format': fmt,
-                'label': label,
+                **group,
                 'posts': len(fmt_all),
                 'share_of_posts': _rate(len(fmt_all), len(posts)),
                 'avg_reach': _avg(p['reach'] for p in fmt_measured),
@@ -747,6 +959,7 @@ class InstagramContentInsightsCalculator:
         tz = django_tz.get_current_timezone()
         local_until = until.astimezone(tz).date()
         first_day = local_until - timedelta(days=self.window_days)
+        groups, key_of = self._groups()
         buckets = OrderedDict()
         start = self._period_start(first_day, group)
         last = self._period_start(local_until, group)
@@ -786,6 +999,15 @@ class InstagramContentInsightsCalculator:
                     fmt: _sum(p['reach'] for p in measured if p['format'] == fmt)
                     for fmt in FORMAT_LABELS
                 },
+                # The same split for the active compare dimension (format or a field).
+                'posts_by_group': [
+                    {**g, 'posts': sum(1 for p in members if key_of(p) == g['key'])}
+                    for g in groups
+                ],
+                'reach_by_group': {
+                    g['key']: _sum(p['reach'] for p in measured if key_of(p) == g['key'])
+                    for g in groups
+                },
                 'reach': reach,
                 'avg_reach': _avg(p['reach'] for p in measured),
                 'views': _sum(p['views'] for p in measured),
@@ -800,7 +1022,8 @@ class InstagramContentInsightsCalculator:
         return periods
 
     def _cadence(self, posts, until):
-        """Posts published per local calendar day across the window, by format.
+        """Posts published per local calendar day across the window, split by the compare
+        dimension (format by default).
 
         Every day is present (empty ones as zero) so gaps in posting are visible. Days
         run from the window's cutoff date to today, matching the posts the window keeps.
@@ -813,12 +1036,13 @@ class InstagramContentInsightsCalculator:
         days = [first_day + timedelta(days=i) for i in range((last_day - first_day).days + 1)]
         index = {day: i for i, day in enumerate(days)}
 
-        counts = {fmt: [0] * len(days) for fmt in FORMAT_LABELS}
+        groups, key_of = self._groups()
+        counts = {g['key']: [0] * len(days) for g in groups}
         for post in posts:
             i = index.get(post['published_at'].astimezone(tz).date())
             if i is not None:
-                counts[post['format']][i] += 1
-        totals = [sum(counts[fmt][i] for fmt in FORMAT_LABELS) for i in range(len(days))]
+                counts[key_of(post)][i] += 1
+        totals = [sum(counts[g['key']][i] for g in groups) for i in range(len(days))]
 
         rolling = []
         for i in range(len(days)):
@@ -838,8 +1062,8 @@ class InstagramContentInsightsCalculator:
             'titles': [day.strftime('%a, %b %-d, %Y') for day in days],
             'series': [
                 # Zero days as null so stacked bars and tooltips skip them.
-                {'format': fmt, 'label': FORMAT_LABELS[fmt], 'data': [c or None for c in data]}
-                for fmt, data in counts.items() if any(data)
+                {**g, 'data': [c or None for c in counts[g['key']]]}
+                for g in groups if any(counts[g['key']])
             ],
             'totals': totals,
             'rolling_avg': rolling,
@@ -852,12 +1076,13 @@ class InstagramContentInsightsCalculator:
         }
 
     def _period_chart(self, periods):
-        """Summed reach per week/month, stacked by format."""
+        """Summed reach per week/month, stacked by the compare dimension."""
+        groups, _key_of = self._groups()
         series = []
-        for fmt, label in FORMAT_LABELS.items():
-            data = [p['reach_by_format'][fmt] for p in periods]
+        for group in groups:
+            data = [p['reach_by_group'][group['key']] for p in periods]
             if any(v is not None for v in data):
-                series.append({'format': fmt, 'label': label, 'data': data})
+                series.append({**group, 'data': data})
         return {
             'group': self.group,
             'labels': [p['label'] for p in periods] if series else [],
@@ -875,14 +1100,16 @@ class InstagramContentInsightsCalculator:
         }
 
     def _chart(self, measured, median_reach):
-        """Reach per post in publish order, one dataset per format (for colour)."""
+        """Reach per post in publish order, one dataset per compare group (for colour)."""
         ordered = sorted(
             (p for p in measured if p['reach'] is not None),
             key=lambda p: p['published_at'],
         )
         tz = django_tz.get_current_timezone()
+        groups, key_of = self._groups()
+        group_labels = {g['key']: g['label'] for g in groups}
         labels, meta = [], []
-        series = {fmt: [] for fmt in FORMAT_LABELS}
+        series = {g['key']: [] for g in groups}
         for post in ordered:
             local = post['published_at'].astimezone(tz)
             labels.append(local.strftime('%b %-d'))
@@ -893,16 +1120,18 @@ class InstagramContentInsightsCalculator:
                 'engagement_rate': post['engagement_rate'],
                 'views': post['views'],
                 'hook_rate': post['hook_rate'],
+                # The post's value for the compared field, shown in the tooltip.
+                'group': group_labels[key_of(post)] if self.compare_field else None,
             })
-            for fmt in FORMAT_LABELS:
-                series[fmt].append(post['reach'] if post['format'] == fmt else None)
+            for key in series:
+                series[key].append(post['reach'] if key_of(post) == key else None)
         return {
             'group': 'post',
             'labels': labels,
             'meta': meta,
             'series': [
-                {'format': fmt, 'label': FORMAT_LABELS[fmt], 'data': data}
-                for fmt, data in series.items() if any(v is not None for v in data)
+                {**g, 'data': series[g['key']]}
+                for g in groups if any(v is not None for v in series[g['key']])
             ],
             'median_reach': round(median_reach) if median_reach is not None else None,
         }

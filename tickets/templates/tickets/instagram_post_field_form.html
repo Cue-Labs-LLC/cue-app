@@ -1,0 +1,111 @@
+{% extends 'tickets/base.html' %}
+{% load crispy_forms_tags %}
+
+{% block title %}{% if field %}Edit{% else %}New{% endif %} Instagram Custom Field{% endblock %}
+
+{% block content %}
+<div style="max-width: 1000px; margin: 0 auto;">
+<nav aria-label="breadcrumb" class="mb-3">
+    <ol class="breadcrumb" style="font-size: 13px;">
+        <li class="breadcrumb-item"><a href="{% url 'tickets:instagram_content_insights' %}">Instagram Content</a></li>
+        <li class="breadcrumb-item"><a href="{% url 'tickets:instagram_post_field_list' %}">Custom fields</a></li>
+        <li class="breadcrumb-item active">{% if field %}{{ field.name }}{% else %}New field{% endif %}</li>
+    </ol>
+</nav>
+
+<div class="page-header">
+    <div>
+        <h1>{% if field %}Edit field{% else %}New custom field{% endif %}</h1>
+        <p class="page-header-subtitle mb-0">Each post gets one option per field, so every post lands in exactly one group when you compare.</p>
+    </div>
+</div>
+
+<div class="row">
+    <div class="col-md-8">
+        <form method="post">
+            {% csrf_token %}
+            {% if form.non_field_errors %}
+            <div class="alert alert-danger">{% for error in form.non_field_errors %}{{ error }}{% endfor %}</div>
+            {% endif %}
+
+            <div class="card mb-4">
+                <div class="card-body">
+                    {% crispy form %}
+                </div>
+            </div>
+
+            <div class="card mb-4">
+                <div class="card-header d-flex justify-content-between align-items-center">
+                    <h5 class="mb-0">Options</h5>
+                    <button type="button" class="btn btn-sm btn-outline-secondary" id="addOptionBtn">
+                        <i class="bi bi-plus-lg"></i> Add option
+                    </button>
+                </div>
+                <div class="card-body">
+                    {{ formset.management_form }}
+                    {% for error in formset.non_form_errors %}<div class="text-danger small mb-2">{{ error }}</div>{% endfor %}
+                    <div id="options-container">
+                        {% for option_form in formset %}
+                        <div class="option-row d-flex align-items-center gap-2 mb-2">
+                            {{ option_form.id }}
+                            {{ option_form.order.as_hidden }}
+                            <div class="flex-grow-1">{{ option_form.label }}</div>
+                            <div class="form-check mb-0" title="Remove">
+                                {{ option_form.DELETE }}
+                                <label class="form-check-label text-danger" for="{{ option_form.DELETE.id_for_label }}">
+                                    <i class="bi bi-trash"></i><span class="visually-hidden">Remove</span>
+                                </label>
+                            </div>
+                            {% for error in option_form.label.errors %}<div class="text-danger small">{{ error }}</div>{% endfor %}
+                        </div>
+                        {% endfor %}
+                    </div>
+                    <p class="text-muted small mb-0 mt-2">Options appear in this order. Check the trash icon to remove one; removing an option clears it from every post tagged with it.</p>
+                </div>
+            </div>
+
+            <div class="d-flex gap-2 mb-4">
+                <button type="submit" class="btn btn-primary">Save field</button>
+                <a href="{% url 'tickets:instagram_post_field_list' %}" class="btn btn-outline-secondary">Cancel</a>
+            </div>
+        </form>
+    </div>
+</div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+(function () {
+    var container = document.getElementById('options-container');
+    var addBtn = document.getElementById('addOptionBtn');
+    var totalForms = document.getElementById('id_{{ formset.prefix }}-TOTAL_FORMS');
+    if (!container || !addBtn || !totalForms) return;
+
+    addBtn.addEventListener('click', function () {
+        var rows = container.querySelectorAll('.option-row');
+        var newIndex = parseInt(totalForms.value, 10);
+        var newRow = rows[rows.length - 1].cloneNode(true);
+        newRow.querySelectorAll('.text-danger.small').forEach(function (el) { el.remove(); });
+        newRow.querySelectorAll('input, select, textarea').forEach(function (el) {
+            el.name = el.name.replace(/-\d+-/, '-' + newIndex + '-');
+            el.id = el.id.replace(/-\d+-/, '-' + newIndex + '-');
+            if (el.type === 'checkbox') {
+                el.checked = false;
+            } else if (el.name.endsWith('-order')) {
+                el.value = '0';
+            } else {
+                el.value = '';
+            }
+        });
+        newRow.querySelectorAll('label').forEach(function (el) {
+            if (el.htmlFor) el.htmlFor = el.htmlFor.replace(/-\d+-/, '-' + newIndex + '-');
+        });
+        container.appendChild(newRow);
+        totalForms.value = newIndex + 1;
+        var input = newRow.querySelector('input[type=text]');
+        if (input) input.focus();
+    });
+})();
+</script>
+{% endblock %}

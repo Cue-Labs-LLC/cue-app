@@ -6,6 +6,7 @@ from django.db.models import Sum, Count, Subquery, OuterRef
 from django.db.models.functions import Coalesce
 from django import forms
 from .models import (
+    InstagramPostCustomFieldValue,
     InstagramPostEvent,
     Organization, UserProfile, OrganizationMembership, OrganizationInvitation, EmailOTP, PhoneOTP,
     CSVFormat, UploadedFile, Customer, CustomerTag, Event, EventImage, ScannerSession, EventExpense, EventEmailCampaign, EventSMSCampaign, EventTalent, TicketOrder, Ticket, TicketTier, Venue, Market,
@@ -799,8 +800,8 @@ class CustomFieldOptionInline(admin.TabularInline):
 
 @admin.register(CustomField)
 class CustomFieldAdmin(admin.ModelAdmin):
-    list_display = ['name', 'field_type', 'order', 'required', 'default_option', 'organization']
-    list_filter = ['organization', 'field_type', 'required']
+    list_display = ['name', 'field_type', 'applies_to', 'order', 'required', 'default_option', 'organization']
+    list_filter = ['organization', 'field_type', 'applies_to', 'required']
     search_fields = ['name']
     ordering = ['order', 'name']
     inlines = [CustomFieldOptionInline]
@@ -1775,3 +1776,13 @@ class InstagramPostEventAdmin(admin.ModelAdmin):
     search_fields = ('ig_media_id', 'event__name', 'organization__name')
     raw_id_fields = ('event', 'linked_by')
     ordering = ('-created_at',)
+
+
+@admin.register(InstagramPostCustomFieldValue)
+class InstagramPostCustomFieldValueAdmin(admin.ModelAdmin):
+    """Custom field values organizers applied to organic Instagram posts."""
+    list_display = ('ig_media_id', 'custom_field', 'custom_field_option', 'organization', 'set_by', 'updated_at')
+    list_filter = ('organization',)
+    search_fields = ('ig_media_id', 'custom_field__name', 'custom_field_option__label', 'organization__name')
+    raw_id_fields = ('custom_field', 'custom_field_option', 'set_by')
+    ordering = ('-updated_at',)
