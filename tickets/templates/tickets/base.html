@@ -117,6 +117,12 @@
                             <i class="bi bi-images"></i> Ad Creatives
                         </a>
                     </li>
+                    {% elif is_organizer and is_social_content_creator %}
+                    <li>
+                        <a href="{% url 'tickets:instagram_content_insights' %}" class="sidebar-link{% if '/analytics/instagram/' in request.path %} active{% endif %}">
+                            <i class="bi bi-instagram"></i> Instagram
+                        </a>
+                    </li>
                     {% else %}
                     <li>
                         {% if is_organizer %}
@@ -133,7 +139,7 @@
                 </ul>
             </div>
 
-            {% if is_organizer and not is_ads_analyst %}
+            {% if is_organizer and not is_ads_analyst and not is_social_content_creator %}
             <div class="sidebar-section">
                 <div class="sidebar-section-label">Workspace</div>
                 <ul class="sidebar-nav">

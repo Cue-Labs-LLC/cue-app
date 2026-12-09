@@ -775,6 +775,7 @@ class UserProfile(models.Model):
         HOST     = 'host',     'Host'
         DOORMAN  = 'doorman',  'Doorman'
         ADS_ANALYST = 'ads_analyst', 'Ads Analyst'
+        SOCIAL_CONTENT_CREATOR = 'social_creator', 'Social Content Creator'
 
     user = models.OneToOneField(
         'auth.User',
@@ -877,6 +878,10 @@ class UserProfile(models.Model):
     @property
     def can_view_ads(self):
         return self.is_org_admin or self.org_role == self.OrgRole.ADS_ANALYST
+
+    @property
+    def can_view_instagram_content(self):
+        return self.is_org_admin or self.org_role == self.OrgRole.SOCIAL_CONTENT_CREATOR
 
 
 class OrganizationMembership(BaseModel):
