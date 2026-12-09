@@ -753,12 +753,13 @@ class InstagramContentViewTests(_IGViewBase):
         self.assertEqual(response.context['active_group'], 'week')
         self.assertContains(response, 'Reach by week')
         self.assertContains(response, 'Avg reach per post')
-        # The weekly numbers show once, in the always-visible weekly table.
-        self.assertContains(response, 'id="igWeeklyTable"', count=1)
+        # The weekly numbers show once, in the single breakdown table.
+        self.assertContains(response, 'id="igBreakdownTable"', count=1)
         self.assertContains(response, '<th>Week</th>', count=1)
+        self.assertContains(response, 'Weekly breakdown')
         links = {key: url for key, _label, url in response.context['group_links']}
-        self.assertEqual(links['post'], '?window=30d&format=reel&sort=reach#reach')
-        self.assertEqual(links['month'], '?window=30d&format=reel&group=month&sort=reach#reach')
+        self.assertEqual(links['post'], '?window=30d&format=reel&sort=reach#trends')
+        self.assertEqual(links['month'], '?window=30d&format=reel&group=month&sort=reach#trends')
         windows = {key: url for key, _label, url in response.context['window_links']}
         self.assertEqual(windows['90d'], '?format=reel&group=week&sort=reach')
         formats = {key: url for key, _label, url in response.context['format_links']}
@@ -783,11 +784,61 @@ class InstagramContentViewTests(_IGViewBase):
         self.assertContains(response, 'igChartData')
         self.assertContains(response, 'Posts per day')
         self.assertContains(response, 'igCadenceData')
-        self.assertContains(response, 'Posts per week')
-        self.assertContains(response, 'id="igWeeklyTable"', count=1)
+        self.assertContains(response, 'Weekly breakdown')
+        self.assertContains(response, 'id="igBreakdownTable"', count=1)
+        self.assertContains(response, 'data-trend-tab="cadence"')
+        # Default view: no hook-rate column, and sorts only for visible columns.
+        self.assertFalse(response.context['show_hook_rate'])
+        sort_keys = [key for key, _label, _url in response.context['sort_links']]
+        self.assertEqual(sort_keys, ['published', 'reach', 'views', 'engagement_rate', 'shares', 'saves'])
         self.assertContains(response, 'Caption reel1')
         self.assertContains(response, 'Reel hook rate')
         self.assertContains(response, '61.5%')
+
+    def _get_page(self, query):
+        with patch(
+            'tickets.services.instagram.content_insights.InstagramGraphClient',
+            return_value=_standard_client(),
+        ):
+            return self.client.get(self.url + query)
+
+    def test_format_tiles_only_on_all_formats(self):
+        self._connect()
+        self._login()
+        response = self._get_page('?window=30d')
+        self.assertContains(response, 'id="formats"')
+        self.assertContains(response, 'class="ig-format-tile"', count=3)
+        self.assertNotContains(self._get_page('?window=30d&format=photo'), 'id="formats"')
+
+    def test_hook_rate_column_and_sort_only_for_reels(self):
+        self._connect()
+        self._login()
+        response = self._get_page('?window=30d')
+        self.assertNotContains(response, '>Hook rate</th>')
+        response = self._get_page('?window=30d&format=reel')
+        self.assertTrue(response.context['show_hook_rate'])
+        self.assertContains(response, '>Hook rate</th>', count=1)
+        sort_keys = [key for key, _label, _url in response.context['sort_links']]
+        self.assertIn('hook_rate', sort_keys)
+
+    def test_hidden_column_sort_stays_listed_while_active(self):
+        self._connect()
+        self._login()
+        response = self._get_page('?window=30d&sort=follows')
+        self.assertEqual(response.context['active_sort'], 'follows')
+        sort_keys = [key for key, _label, _url in response.context['sort_links']]
+        self.assertIn('follows', sort_keys)
+        self.assertNotIn('interactions', sort_keys)
+
+    def test_month_grouping_swaps_breakdown_to_monthly(self):
+        self._connect()
+        self._login()
+        response = self._get_page('?window=90d&group=month')
+        self.assertEqual(response.context['breakdown_unit'], 'month')
+        self.assertContains(response, 'Monthly breakdown')
+        self.assertContains(response, '<th>Month</th>', count=1)
+        self.assertNotContains(response, '<th>Week</th>')
+        self.assertContains(response, 'id="igBreakdownTable"', count=1)
 
     def test_permission_banner(self):
         self._connect()

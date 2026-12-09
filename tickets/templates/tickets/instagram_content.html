@@ -20,26 +20,44 @@
 .ig-avatar { width: 52px; height: 52px; border-radius: 50%; object-fit: cover; flex-shrink: 0; border: 2px solid var(--border); }
 .ig-avatar--blank { display: flex; align-items: center; justify-content: center; background: var(--bg-inset); color: var(--text-tertiary); font-size: 1.4rem; }
 
-.ig-controls { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem .75rem; }
+.ig-header { align-items: center; flex-wrap: wrap; }
+.ig-controls { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
+.ig-controls .window-selector { margin: 0; }
 .ig-pills { display: inline-flex; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
-.ig-pills a { padding: .3rem .75rem; font-size: .8rem; font-weight: 500; color: var(--text-secondary); text-decoration: none; display: inline-flex; align-items: center; }
-.ig-pills a + a { border-left: 1px solid var(--border); }
-.ig-pills a:hover { background: var(--bg-inset); color: var(--text-primary); }
-.ig-pills a.active { background: var(--text-primary); color: var(--bg-surface); }
+.ig-pills a, .ig-pills button { padding: .3rem .75rem; font-size: .8rem; font-weight: 500; color: var(--text-secondary); text-decoration: none; display: inline-flex; align-items: center; border: 0; background: none; }
+.ig-pills > a + a, .ig-pills > button + button { border-left: 1px solid var(--border); }
+.ig-pills a:hover, .ig-pills button:hover { background: var(--bg-inset); color: var(--text-primary); }
+.ig-pills a.active, .ig-pills button.active { background: var(--text-primary); color: var(--bg-surface); }
 .ig-pills a.active .ig-dot { box-shadow: 0 0 0 2px var(--bg-surface); }
+
+.ig-section-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: .25rem .75rem; margin-bottom: .75rem; }
+.ig-section-head h5 { margin: 0; }
+
+/* By format: one compact tile per format instead of a wide table. */
+.ig-format-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 1rem; }
+.ig-format-tile { border: 1px solid var(--border); border-radius: 10px; background: var(--bg-surface); padding: .85rem 1rem; }
+.ig-format-tile-head { display: flex; align-items: center; font-weight: 600; margin-bottom: .6rem; }
+.ig-format-tile-head .text-muted { font-weight: 400; font-size: .78rem; margin-left: auto; }
+.ig-format-tile dl { display: grid; grid-template-columns: 1fr 1fr; gap: .5rem; margin: 0; }
+
+.ig-stat-dl dt { font-size: .63rem; font-weight: 500; color: var(--text-secondary); text-transform: uppercase; letter-spacing: .04em; }
+.ig-stat-dl dd { margin: 0; font-weight: 600; font-size: 1rem; font-variant-numeric: tabular-nums; }
 
 .ig-chart-wrap { position: relative; height: 280px; }
 .ig-legend { display: flex; flex-wrap: wrap; gap: .25rem 1rem; font-size: .8rem; color: var(--text-secondary); }
 .ig-legend-median { display: inline-block; width: 1.1rem; border-top: 2px dashed var(--text-tertiary); margin-right: .4rem; vertical-align: middle; }
-.ig-chart-wrap--short { height: 220px; }
-.ig-cadence-stats { display: flex; flex-wrap: wrap; gap: .5rem 2rem; margin: 0; }
-.ig-cadence-stats dt { font-size: .63rem; font-weight: 500; color: var(--text-secondary); text-transform: uppercase; letter-spacing: .04em; }
-.ig-subhead { padding: .85rem 1.25rem .6rem; }
-.ig-subhead h6 { font-weight: 600; }
+.ig-pane-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-start; gap: .5rem 1rem; margin-bottom: .75rem; }
+.ig-pane-head h6 { font-weight: 600; margin-bottom: .1rem; }
+.ig-cadence-stats { display: flex; flex-wrap: wrap; gap: .5rem 2rem; margin: 0 0 1rem; }
 .ig-fmt-split { display: inline-flex; gap: .5rem; margin-right: .6rem; font-size: .72rem; color: var(--text-secondary); }
 .ig-fmt-split .ig-dot { margin-right: .2rem; }
 .ig-week--empty td { color: var(--text-tertiary); }
-.ig-cadence-stats dd { margin: 0; font-weight: 600; font-size: 1rem; font-variant-numeric: tabular-nums; }
+
+.ig-breakdown > summary { padding: .75rem 1.25rem; font-size: .85rem; font-weight: 500; color: var(--text-secondary); cursor: pointer; list-style: none; display: flex; align-items: center; gap: .4rem; }
+.ig-breakdown > summary::-webkit-details-marker { display: none; }
+.ig-breakdown > summary:hover { color: var(--text-primary); }
+.ig-breakdown > summary .bi { transition: transform .15s; }
+.ig-breakdown[open] > summary .bi { transform: rotate(90deg); }
 
 .ig-top-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 1rem; }
 .ig-top-card { border: 1px solid var(--border); border-radius: 10px; overflow: hidden; background: var(--bg-surface); display: flex; flex-direction: column; color: inherit; text-decoration: none; transition: border-color .15s, transform .15s, box-shadow .15s; opacity: 0; animation: ig-rise .45s ease forwards; }
@@ -72,7 +90,7 @@
 .ig-index { font-weight: 600; }
 .ig-index--up { color: var(--success); }
 .ig-index--down { color: var(--text-tertiary); }
-.ig-period-table { max-height: 440px; overflow-y: auto; }
+.ig-period-table { max-height: 440px; overflow-y: auto; border-top: 1px solid var(--border-light); }
 .ig-period-table thead th { position: sticky; top: 0; background: var(--bg-surface); z-index: 1; }
 .ig-type-edit { border: 0; background: none; padding: 0 .2rem; color: var(--text-tertiary); font-size: .75rem; }
 .ig-type-edit:hover { color: var(--text-primary); }
@@ -112,7 +130,7 @@
 
 {% block content %}
 <div class="ig-root" style="max-width: 1200px; margin: 0 auto;">
-<div class="page-header">
+<div class="page-header ig-header">
     {% if connected and data %}
     <div class="ig-account">
         {% if data.account.profile_picture_url %}
@@ -123,7 +141,7 @@
         <div>
             <h1>Instagram Content</h1>
             <p class="page-header-subtitle mb-0">
-                @{{ data.account.username }}{% if data.followers is not None %} &middot; {{ data.followers|intcomma }} followers{% endif %} &middot; {{ active_window_label }}
+                @{{ data.account.username }}{% if data.followers is not None %} &middot; {{ data.followers|intcomma }} followers{% endif %}
             </p>
         </div>
     </div>
@@ -131,6 +149,31 @@
     <div>
         <h1>Instagram Content</h1>
         <p class="page-header-subtitle mb-0">Organic reach and engagement for your posts and reels</p>
+    </div>
+    {% endif %}
+    {% if connected %}
+    <div class="ig-controls">
+        <div class="window-selector">
+            <div class="dropdown">
+                <button class="window-selector-btn dropdown-toggle" type="button" data-bs-toggle="dropdown" aria-expanded="false">
+                    <i class="bi bi-calendar3"></i> {{ active_window_label }}
+                </button>
+                <ul class="dropdown-menu dropdown-menu-end">
+                    {% for key, label, url in window_links %}
+                    <li><a class="dropdown-item{% if key == active_window %} active{% endif %}" href="{{ url }}">{{ label }}</a></li>
+                    {% endfor %}
+                </ul>
+            </div>
+        </div>
+        <nav class="ig-pills" aria-label="Filter by format">
+            {% for key, label, url in format_links %}
+            <a href="{{ url }}" class="{% if active_format == key %}active{% endif %}">{% if key %}<span class="ig-dot ig-dot--{{ key }}"></span>{% endif %}{{ label }}</a>
+            {% endfor %}
+        </nav>
+        <a href="{{ refresh_url }}" class="btn btn-sm btn-outline-secondary" aria-label="Refresh from Instagram"
+           title="{% if data.fetched_at %}Loaded from Instagram {{ data.fetched_at|timesince }} ago. {% endif %}Data is cached for an hour; click to reload now.">
+            <i class="bi bi-arrow-clockwise"></i>
+        </a>
     </div>
     {% endif %}
 </div>
@@ -146,32 +189,6 @@
     </div>
 </div>
 {% else %}
-
-<div class="ig-controls mb-3">
-    <div class="window-selector mb-0">
-        <div class="dropdown">
-            <button class="window-selector-btn dropdown-toggle" type="button" data-bs-toggle="dropdown" aria-expanded="false">
-                <i class="bi bi-calendar3"></i> {{ active_window_label }}
-            </button>
-            <ul class="dropdown-menu">
-                {% for key, label, url in window_links %}
-                <li><a class="dropdown-item{% if key == active_window %} active{% endif %}" href="{{ url }}">{{ label }}</a></li>
-                {% endfor %}
-            </ul>
-        </div>
-    </div>
-    <nav class="ig-pills" aria-label="Filter by format">
-        {% for key, label, url in format_links %}
-        <a href="{{ url }}" class="{% if active_format == key %}active{% endif %}">{% if key %}<span class="ig-dot ig-dot--{{ key }}"></span>{% endif %}{{ label }}</a>
-        {% endfor %}
-    </nav>
-    <a href="{{ refresh_url }}" class="btn btn-sm btn-outline-secondary" title="Data is cached for an hour">
-        <i class="bi bi-arrow-clockwise"></i> Refresh
-    </a>
-    {% if data.fetched_at %}
-    <span class="text-muted small"><i class="bi bi-broadcast me-1"></i>Loaded from Instagram {{ data.fetched_at|timesince }} ago</span>
-    {% endif %}
-</div>
 
 {% if error and rate_limited %}
 <div class="alert alert-warning">
@@ -220,28 +237,28 @@
         <div class="stat-card stat-card--accent">
             <div class="stat-label">Posts</div>
             <div class="stat-value">{{ t.posts|intcomma }}</div>
-            <div class="text-muted small mt-1">{{ t.posts_per_week }} per week &middot; {{ t.reels }} reel{{ t.reels|pluralize }}</div>
+            <div class="text-muted small mt-1">{{ t.posts_per_week }} per week</div>
         </div>
     </div>
     <div class="col-6 col-lg">
         <div class="stat-card stat-card--info">
             <div class="stat-label">Avg reach per post</div>
             <div class="stat-value">{{ t.avg_reach|intcomma_or_dash }}</div>
-            <div class="text-muted small mt-1">{% if t.median_reach is not None %}Median {{ t.median_reach|intcomma }}{% if t.reach_rate is not None %} &middot; {{ t.reach_rate }}% of followers{% endif %}{% else %}Needs insights access{% endif %}</div>
+            <div class="text-muted small mt-1">{% if t.avg_reach is None %}Needs insights access{% elif t.reach_rate is not None %}{{ t.reach_rate }}% of followers{% else %}Median {{ t.median_reach|intcomma }}{% endif %}</div>
         </div>
     </div>
     <div class="col-6 col-lg">
         <div class="stat-card stat-card--success">
-            <div class="stat-label">Engagement rate</div>
+            <div class="stat-label" title="Likes, comments, shares, and saves divided by reach">Engagement rate</div>
             <div class="stat-value">{% if t.engagement_rate is None %}&mdash;{% else %}{{ t.engagement_rate }}%{% endif %}</div>
-            <div class="text-muted small mt-1">{% if t.interactions is not None %}{{ t.interactions|intcomma }} interactions &divide; reach{% else %}{{ t.likes|intcomma }} likes &middot; {{ t.comments|intcomma }} comments{% endif %}</div>
+            <div class="text-muted small mt-1">{% if t.interactions is not None %}{{ t.interactions|intcomma }} interactions{% else %}{{ t.likes|intcomma }} likes &middot; {{ t.comments|intcomma }} comments{% endif %}</div>
         </div>
     </div>
     <div class="col-6 col-lg">
         <div class="stat-card stat-card--success">
             <div class="stat-label">Shares &amp; saves</div>
             <div class="stat-value">{{ t.saves_shares|intcomma_or_dash }}</div>
-            <div class="text-muted small mt-1">{% if t.saves_shares is not None %}{{ t.shares|intcomma }} shares &middot; {{ t.saves|intcomma }} saves{% if t.follows_measured %} &middot; {{ t.follows|intcomma }} follows{% endif %}{% else %}Needs insights access{% endif %}</div>
+            <div class="text-muted small mt-1">{% if t.saves_shares is not None %}{{ t.shares|intcomma }} shares &middot; {{ t.saves|intcomma }} saves{% else %}Needs insights access{% endif %}</div>
         </div>
     </div>
     {% if t.reels %}
@@ -249,224 +266,174 @@
         <div class="stat-card stat-card--accent">
             <div class="stat-label" title="Share of a reel's views that kept watching past the first 3 seconds (100% minus Instagram's skip rate). Weighted by views.">Reel hook rate</div>
             <div class="stat-value">{% if t.hook_rate is None %}&mdash;{% else %}{{ t.hook_rate }}%{% endif %}</div>
-            <div class="text-muted small mt-1">{% if t.hook_rate is not None %}Watched past 3s &middot; {{ t.hook_rate_reels }} reel{{ t.hook_rate_reels|pluralize }}{% elif data.insights_permission_missing %}Needs insights access{% else %}Instagram hasn't reported skip rate for these reels yet{% endif %}</div>
+            <div class="text-muted small mt-1">{% if t.hook_rate is not None %}Watched past 3 seconds{% elif data.insights_permission_missing %}Needs insights access{% else %}Not reported yet{% endif %}</div>
         </div>
     </div>
     {% endif %}
 </div>
 {% endwith %}
 
-{% with c=data.cadence %}
-{% if c.days_posted %}
-<div class="card mb-4" id="frequency">
-    <div class="card-header">
-        <h5 class="mb-0">Posts per day</h5>
-        <span class="text-muted small">How often you publish, by format. The dashed line is your {{ c.rolling_days }}-day average.</span>
+{% if data.top_posts %}
+<section class="mb-4">
+    <div class="ig-section-head">
+        <h5>Top posts</h5>
+        <span class="text-muted small">Highest reach in this period, compared with your median post</span>
     </div>
-    <div class="card-body">
-        <dl class="ig-cadence-stats mb-3">
+    <div class="ig-top-grid">
+        {% for p in data.top_posts %}
+        <a class="ig-top-card js-open-detail" href="{{ p.permalink }}" target="_blank" rel="noopener" data-detail-url="{% url 'tickets:instagram_post_detail' p.id %}" data-post-id="{{ p.id }}">
+            <div class="ig-top-thumb">
+                {% if p.thumbnail %}<img src="{{ p.thumbnail }}" alt="" loading="lazy" referrerpolicy="no-referrer">{% else %}<i class="bi bi-{% if p.format == 'reel' %}camera-reels{% else %}image{% endif %}"></i>{% endif %}
+                <span class="ig-top-rank">#{{ forloop.counter }}</span>
+                {% if p.reach_index is not None %}<span class="ig-top-index">{{ p.reach_index }}x median</span>{% endif %}
+            </div>
+            <div class="ig-top-body">
+                <div class="ig-top-meta"><span class="ig-dot ig-dot--{{ p.format }}"></span>{{ p.format_label }} &middot; {{ p.published_at|date:"M j" }}</div>
+                <div class="ig-top-caption">{{ p.caption|default:"No caption" }}</div>
+                <dl class="ig-top-metrics">
+                    <div><dt>Reach</dt><dd>{{ p.reach|intcomma_or_dash }}</dd></div>
+                    <div><dt>Eng.</dt><dd>{% if p.engagement_rate is None %}&mdash;{% else %}{{ p.engagement_rate }}%{% endif %}</dd></div>
+                    <div><dt>Shares</dt><dd>{{ p.shares|intcomma_or_dash }}</dd></div>
+                </dl>
+            </div>
+        </a>
+        {% endfor %}
+    </div>
+</section>
+{% endif %}
+
+{% comment %}One format has nothing to compare against, so the tiles only show on "All"
+with at least two formats posted.{% endcomment %}
+{% if not active_format and data.formats|length > 1 %}
+<section class="mb-4" id="formats">
+    <div class="ig-section-head">
+        <h5>By format</h5>
+        <span class="text-muted small">Which kind of content earns the most reach and engagement</span>
+    </div>
+    <div class="ig-format-tiles">
+        {% for f in data.formats %}
+        <div class="ig-format-tile">
+            <div class="ig-format-tile-head"><span class="ig-dot ig-dot--{{ f.format }}"></span>{{ f.label }}<span class="text-muted">{{ f.posts }} post{{ f.posts|pluralize }} &middot; {{ f.share_of_posts }}%</span></div>
+            <dl class="ig-stat-dl">
+                <div><dt>Avg reach</dt><dd>{{ f.avg_reach|intcomma_or_dash }}{% if f.best_avg_reach %}<span class="ig-best">Best</span>{% endif %}</dd></div>
+                <div><dt title="Likes, comments, shares, and saves divided by reach">Eng. rate</dt><dd>{% if f.engagement_rate is None %}&mdash;{% else %}{{ f.engagement_rate }}%{% endif %}{% if f.best_engagement_rate %}<span class="ig-best">Best</span>{% endif %}</dd></div>
+            </dl>
+        </div>
+        {% endfor %}
+    </div>
+</section>
+{% endif %}
+
+{% with c=data.cadence %}
+{% if has_chart or c.days_posted %}
+<div class="card mb-4" id="trends">
+    <div class="card-header d-flex flex-wrap justify-content-between align-items-center gap-2">
+        <h5 class="mb-0">Trends</h5>
+        {% if has_chart and c.days_posted %}
+        <div class="ig-pills" role="tablist" aria-label="Trend to show">
+            <button type="button" role="tab" class="active" aria-selected="true" aria-controls="igTrendReach" data-trend-tab="reach">Reach</button>
+            <button type="button" role="tab" aria-selected="false" aria-controls="igTrendCadence" data-trend-tab="cadence">Posting frequency</button>
+        </div>
+        {% endif %}
+    </div>
+
+    {% if has_chart %}
+    <div class="card-body" id="igTrendReach" role="tabpanel" data-trend-pane="reach">
+        <div class="ig-pane-head">
+            <div>
+                {% if active_group == 'post' %}
+                <h6>Reach per post</h6>
+                <span class="text-muted small">Each bar is one post, oldest to newest. Bars above the dashed line beat your typical post.</span>
+                {% else %}
+                <h6>Reach by {{ active_group }}</h6>
+                <span class="text-muted small">Total reach of the posts published each {{ active_group }}. Someone who saw two posts counts twice.</span>
+                {% endif %}
+            </div>
+            <nav class="ig-pills" aria-label="Group chart by">
+                {% for key, label, url in group_links %}
+                <a href="{{ url }}" class="{% if active_group == key %}active{% endif %}">{{ label }}</a>
+                {% endfor %}
+            </nav>
+        </div>
+        <div class="ig-legend mb-2" aria-hidden="true">
+            {% for s in data.chart.series %}<span><span class="ig-dot ig-dot--{{ s.format }}"></span>{{ s.label }}</span>{% endfor %}
+            {% if data.chart.median_reach is not None %}<span><span class="ig-legend-median"></span>Median reach{% if active_format %} (all posts){% endif %}</span>{% endif %}
+        </div>
+        <div class="ig-chart-wrap"><canvas id="igReachChart" role="img" aria-label="{% if active_group == 'post' %}Bar chart of reach per post over time, colored by format. The posts table below lists the same values.{% else %}Stacked bar chart of total reach per {{ active_group }}, split by format. The breakdown table below lists the same values.{% endif %}"></canvas></div>
+    </div>
+    {{ data.chart|json_script:"igChartData" }}
+    {% endif %}
+
+    {% if c.days_posted %}
+    <div class="card-body" id="igTrendCadence" role="tabpanel" data-trend-pane="cadence"{% if has_chart %} hidden{% endif %}>
+        <div class="ig-pane-head">
+            <div>
+                <h6>Posts per day</h6>
+                <span class="text-muted small">How often you publish, by format. The dashed line is your {{ c.rolling_days }}-day average.</span>
+            </div>
+        </div>
+        <dl class="ig-cadence-stats ig-stat-dl">
             <div><dt>Days posted</dt><dd>{{ c.days_posted }} <span class="text-muted">of {{ c.days }}</span></dd></div>
             <div><dt>Longest gap</dt><dd>{{ c.longest_gap }} day{{ c.longest_gap|pluralize }}</dd></div>
             <div><dt>Last post</dt><dd>{% if c.days_since_last_post == 0 %}Today{% elif c.days_since_last_post == 1 %}Yesterday{% else %}{{ c.days_since_last_post }} days ago{% endif %}</dd></div>
-            <div><dt>Most in a day</dt><dd>{{ c.busiest_day_posts }}</dd></div>
         </dl>
         <div class="ig-legend mb-2" aria-hidden="true">
             {% for s in c.series %}<span><span class="ig-dot ig-dot--{{ s.format }}"></span>{{ s.label }}</span>{% endfor %}
             <span><span class="ig-legend-median"></span>{{ c.rolling_days }}-day average</span>
         </div>
-        <div class="ig-chart-wrap ig-chart-wrap--short"><canvas id="igCadenceChart" role="img" aria-label="Stacked bar chart of posts published each day over {{ active_window_label|lower }}, split by format, with a {{ c.rolling_days }}-day average line. Posted on {{ c.days_posted }} of {{ c.days }} days; longest gap {{ c.longest_gap }} days."></canvas></div>
+        <div class="ig-chart-wrap"><canvas id="igCadenceChart" role="img" aria-label="Stacked bar chart of posts published each day over {{ active_window_label|lower }}, split by format, with a {{ c.rolling_days }}-day average line. Posted on {{ c.days_posted }} of {{ c.days }} days; longest gap {{ c.longest_gap }} days."></canvas></div>
     </div>
-    <div class="card-body p-0 border-top">
-        <div class="ig-subhead">
-            <h6 class="mb-0">Posts per week</h6>
-            <span class="text-muted small">Each week's results add up the lifetime numbers of the posts published that week. Newest first.</span>
-        </div>
-        <div class="table-responsive ig-period-table" id="igWeeklyTable">
+    {{ c|json_script:"igCadenceData" }}
+    {% endif %}
+
+    {% if breakdown_rows %}
+    <details class="ig-breakdown border-top"{% if active_group != 'post' %} open{% endif %}>
+        <summary><i class="bi bi-chevron-right"></i>{{ breakdown_unit|capfirst }}ly breakdown</summary>
+        <div class="table-responsive ig-period-table" id="igBreakdownTable">
             <table class="table table-hover mb-0 ig-table">
                 <thead>
                     <tr>
-                        <th>Week</th>
+                        <th>{{ breakdown_unit|capfirst }}</th>
                         <th class="num">Posts</th>
                         <th class="num">Total reach</th>
                         <th class="num">Avg reach per post</th>
-                        <th class="num">Views</th>
                         <th class="num" title="Likes, comments, shares, and saves divided by reach">Eng. rate</th>
-                        <th class="num">Likes</th>
-                        <th class="num">Comments</th>
                         <th class="num">Shares</th>
                         <th class="num">Saves</th>
-                        <th class="num" title="Reported for photos and carousels only">Follows</th>
                     </tr>
                 </thead>
                 <tbody>
-                    {% for w in data.weeks reversed %}
+                    {% for w in breakdown_rows reversed %}
                     <tr{% if not w.posts %} class="ig-week--empty"{% endif %}>
                         <td>{{ w.title }}{% if w.partial %} <span class="text-muted small">(partial)</span>{% endif %}</td>
                         <td class="num">
                             {% if w.posts %}
                             <span class="ig-fmt-split">{% for fmt, n in w.posts_by_format.items %}{% if n %}<span title="{{ n }} {{ fmt }}{{ n|pluralize }}"><span class="ig-dot ig-dot--{{ fmt }}"></span>{{ n }}</span>{% endif %}{% endfor %}</span>
                             <strong>{{ w.posts }}</strong>
-                            {% else %}<span class="text-muted">0</span>{% endif %}
+                            {% else %}0{% endif %}
                         </td>
                         <td class="num">{{ w.reach|intcomma_or_dash }}</td>
                         <td class="num">{{ w.avg_reach|intcomma_or_dash }}</td>
-                        <td class="num">{{ w.views|intcomma_or_dash }}</td>
                         <td class="num">{% if w.engagement_rate is None %}&mdash;{% else %}{{ w.engagement_rate }}%{% endif %}</td>
-                        <td class="num">{{ w.likes|intcomma_or_dash }}</td>
-                        <td class="num">{{ w.comments|intcomma_or_dash }}</td>
                         <td class="num">{{ w.shares|intcomma_or_dash }}</td>
                         <td class="num">{{ w.saves|intcomma_or_dash }}</td>
-                        <td class="num">{{ w.follows|intcomma_or_dash }}</td>
                     </tr>
                     {% endfor %}
                 </tbody>
             </table>
         </div>
-    </div>
+    </details>
+    {% endif %}
 </div>
-{{ c|json_script:"igCadenceData" }}
 {% endif %}
 {% endwith %}
 
-{% if has_chart %}
-<div class="card mb-4" id="reach">
-    <div class="card-header d-flex flex-wrap justify-content-between align-items-center gap-2">
-        <div>
-            {% if active_group == 'post' %}
-            <h5 class="mb-0">Reach per post</h5>
-            <span class="text-muted small">Each bar is one post, oldest to newest. Bars above the dashed line beat your typical post.</span>
-            {% else %}
-            <h5 class="mb-0">Reach by {{ active_group }}</h5>
-            <span class="text-muted small">Total reach of the posts published each {{ active_group }}, by format. Reach is added up per post, so someone who saw two posts counts twice.</span>
-            {% endif %}
-        </div>
-        <nav class="ig-pills" aria-label="Group chart by">
-            {% for key, label, url in group_links %}
-            <a href="{{ url }}" class="{% if active_group == key %}active{% endif %}">{{ label }}</a>
-            {% endfor %}
-        </nav>
-    </div>
-    <div class="card-body">
-        <div class="ig-legend mb-2" aria-hidden="true">
-            {% for s in data.chart.series %}<span><span class="ig-dot ig-dot--{{ s.format }}"></span>{{ s.label }}</span>{% endfor %}
-            {% if data.chart.median_reach is not None %}<span><span class="ig-legend-median"></span>Median reach{% if active_format %} (all posts){% endif %}</span>{% endif %}
-        </div>
-        <div class="ig-chart-wrap"><canvas id="igReachChart" role="img" aria-label="{% if active_group == 'post' %}Bar chart of reach per post over time, colored by format. The posts table below lists the same values.{% else %}Stacked bar chart of total reach per {{ active_group }}, split by format. The table below lists the same values.{% endif %}"></canvas></div>
-    </div>
-    {% comment %}Weekly numbers live in the always-visible "Posts per week" table above,
-    so only the monthly grouping gets its own table here.{% endcomment %}
-    {% if data.periods and active_group == 'month' %}
-    <div class="card-body p-0 border-top">
-        <div class="table-responsive ig-period-table">
-            <table class="table table-hover mb-0 ig-table">
-                <thead>
-                    <tr>
-                        <th>{{ active_group|capfirst }}</th>
-                        <th class="num">Posts</th>
-                        <th class="num">Total reach</th>
-                        <th class="num">Avg reach per post</th>
-                        <th class="num" title="Likes, comments, shares, and saves divided by reach">Eng. rate</th>
-                        <th class="num">Shares</th>
-                        <th class="num">Saves</th>
-                        <th class="num" title="Reported for photos and carousels only">Follows</th>
-                    </tr>
-                </thead>
-                <tbody>
-                    {% for p in data.periods reversed %}
-                    <tr>
-                        <td>{{ p.title }}{% if p.partial %} <span class="text-muted small">(partial)</span>{% endif %}</td>
-                        <td class="num">{% if p.posts %}{{ p.posts }}{% else %}<span class="text-muted">0</span>{% endif %}</td>
-                        <td class="num">{{ p.reach|intcomma_or_dash }}</td>
-                        <td class="num">{{ p.avg_reach|intcomma_or_dash }}</td>
-                        <td class="num">{% if p.engagement_rate is None %}&mdash;{% else %}{{ p.engagement_rate }}%{% endif %}</td>
-                        <td class="num">{{ p.shares|intcomma_or_dash }}</td>
-                        <td class="num">{{ p.saves|intcomma_or_dash }}</td>
-                        <td class="num">{{ p.follows|intcomma_or_dash }}</td>
-                    </tr>
-                    {% endfor %}
-                </tbody>
-            </table>
-        </div>
-    </div>
-    {% endif %}
-</div>
-{{ data.chart|json_script:"igChartData" }}
-{% endif %}
-
-{% if data.formats %}
-<div class="card mb-4">
-    <div class="card-header">
-        <h5 class="mb-0">By format</h5>
-        <span class="text-muted small">Which kind of content earns the most organic reach and engagement</span>
-    </div>
-    <div class="card-body p-0">
-        <div class="table-responsive">
-            <table class="table table-hover mb-0 ig-table">
-                <thead>
-                    <tr>
-                        <th>Format</th>
-                        <th class="num">Posts</th>
-                        <th class="num">Avg reach</th>
-                        <th class="num">Avg views</th>
-                        <th class="num">Engagement rate</th>
-                        <th class="num">Avg likes</th>
-                        <th class="num">Avg comments</th>
-                        <th class="num">Avg shares</th>
-                        <th class="num">Avg saves</th>
-                    </tr>
-                </thead>
-                <tbody>
-                    {% for f in data.formats %}
-                    <tr>
-                        <td><span class="ig-dot ig-dot--{{ f.format }}"></span>{{ f.label }}</td>
-                        <td class="num">{{ f.posts }} <span class="text-muted small">({{ f.share_of_posts }}%)</span></td>
-                        <td class="num">{{ f.avg_reach|intcomma_or_dash }}{% if f.best_avg_reach %}<span class="ig-best">Best</span>{% endif %}</td>
-                        <td class="num">{{ f.avg_views|intcomma_or_dash }}</td>
-                        <td class="num">{% if f.engagement_rate is None %}&mdash;{% else %}{{ f.engagement_rate }}%{% endif %}{% if f.best_engagement_rate %}<span class="ig-best">Best</span>{% endif %}</td>
-                        <td class="num">{{ f.avg_likes|intcomma_or_dash }}</td>
-                        <td class="num">{{ f.avg_comments|intcomma_or_dash }}</td>
-                        <td class="num">{{ f.avg_shares|intcomma_or_dash }}</td>
-                        <td class="num">{{ f.avg_saves|intcomma_or_dash }}</td>
-                    </tr>
-                    {% endfor %}
-                </tbody>
-            </table>
-        </div>
-    </div>
-</div>
-{% endif %}
-
-{% if data.top_posts %}
-<h5 class="mb-1">Top posts by reach</h5>
-<p class="text-muted small mb-3">Multiplier is reach compared with your median post in this period.</p>
-<div class="ig-top-grid mb-4">
-    {% for p in data.top_posts %}
-    <a class="ig-top-card js-open-detail" href="{{ p.permalink }}" target="_blank" rel="noopener" data-detail-url="{% url 'tickets:instagram_post_detail' p.id %}" data-post-id="{{ p.id }}">
-        <div class="ig-top-thumb">
-            {% if p.thumbnail %}<img src="{{ p.thumbnail }}" alt="" loading="lazy" referrerpolicy="no-referrer">{% else %}<i class="bi bi-{% if p.format == 'reel' %}camera-reels{% else %}image{% endif %}"></i>{% endif %}
-            <span class="ig-top-rank">#{{ forloop.counter }}</span>
-            {% if p.reach_index is not None %}<span class="ig-top-index">{{ p.reach_index }}x median</span>{% endif %}
-        </div>
-        <div class="ig-top-body">
-            <div class="ig-top-meta"><span class="ig-dot ig-dot--{{ p.format }}"></span>{{ p.format_label }} &middot; {{ p.published_at|date:"M j" }}</div>
-            <div class="ig-top-caption">{{ p.caption|default:"No caption" }}</div>
-            <dl class="ig-top-metrics">
-                <div><dt>Reach</dt><dd>{{ p.reach|intcomma_or_dash }}</dd></div>
-                <div><dt>Eng.</dt><dd>{% if p.engagement_rate is None %}&mdash;{% else %}{{ p.engagement_rate }}%{% endif %}</dd></div>
-                <div><dt>Shares</dt><dd>{{ p.shares|intcomma_or_dash }}</dd></div>
-            </dl>
-        </div>
-    </a>
-    {% endfor %}
-</div>
-{% endif %}
-
 <div class="card mb-4">
     <div class="card-header d-flex flex-wrap justify-content-between align-items-center gap-2">
         <div>
-            <h5 class="mb-0">Posts</h5>
+            <h5 class="mb-0">All posts</h5>
             <span class="text-muted small">
-                {% if page_obj.paginator.num_pages > 1 %}{{ page_obj.start_index }}–{{ page_obj.end_index }} of {{ total_posts }} post{{ total_posts|pluralize }}{% else %}{{ total_posts }} post{{ total_posts|pluralize }}{% endif %}, sorted by {{ active_sort_label|lower }}
+                {% if page_obj.paginator.num_pages > 1 %}{{ page_obj.start_index }}–{{ page_obj.end_index }} of {{ total_posts }}{% else %}{{ total_posts }} post{{ total_posts|pluralize }}{% endif %} &middot; click a post for full details
             </span>
         </div>
         <div class="dropdown">
@@ -491,14 +458,10 @@
                         <th class="num{% if active_sort == 'reach' %} sorted{% endif %}">Reach</th>
                         <th class="num" title="Reach compared with your median post in this period">vs median</th>
                         <th class="num{% if active_sort == 'views' %} sorted{% endif %}">Views</th>
-                        <th class="num">Likes</th>
-                        <th class="num">Comments</th>
+                        <th class="num{% if active_sort == 'engagement_rate' %} sorted{% endif %}" title="Likes, comments, shares, and saves divided by reach">Eng. rate</th>
                         <th class="num{% if active_sort == 'shares' %} sorted{% endif %}">Shares</th>
                         <th class="num{% if active_sort == 'saves' %} sorted{% endif %}">Saves</th>
-                        <th class="num{% if active_sort == 'engagement_rate' %} sorted{% endif %}" title="Likes, comments, shares, and saves divided by reach">Eng. rate</th>
-                        <th class="num{% if active_sort == 'follows' %} sorted{% endif %}" title="Reported for photos and carousels only">Follows</th>
-                        <th class="num" title="Average watch time (reels)">Avg watch</th>
-                        <th class="num{% if active_sort == 'hook_rate' %} sorted{% endif %}" title="Share of views that kept watching past the first 3 seconds (reels)">Hook rate</th>
+                        {% if show_hook_rate %}<th class="num{% if active_sort == 'hook_rate' %} sorted{% endif %}" title="Share of views that kept watching past the first 3 seconds">Hook rate</th>{% endif %}
                     </tr>
                 </thead>
                 <tbody>
@@ -517,14 +480,10 @@
                         <td class="num">{{ p.reach|intcomma_or_dash }}</td>
                         <td class="num">{% if p.reach_index is None %}&mdash;{% else %}<span class="ig-index {% if p.reach_index >= 1.5 %}ig-index--up{% elif p.reach_index < 0.75 %}ig-index--down{% endif %}">{{ p.reach_index }}x</span>{% endif %}</td>
                         <td class="num">{{ p.views|intcomma_or_dash }}</td>
-                        <td class="num">{{ p.likes|intcomma_or_dash }}</td>
-                        <td class="num">{{ p.comments|intcomma_or_dash }}</td>
+                        <td class="num">{% if p.engagement_rate is None %}&mdash;{% else %}{{ p.engagement_rate }}%{% endif %}</td>
                         <td class="num">{{ p.shares|intcomma_or_dash }}</td>
                         <td class="num">{{ p.saves|intcomma_or_dash }}</td>
-                        <td class="num">{% if p.engagement_rate is None %}&mdash;{% else %}{{ p.engagement_rate }}%{% endif %}</td>
-                        <td class="num">{{ p.follows|intcomma_or_dash }}</td>
-                        <td class="num">{% if p.avg_watch_seconds %}{{ p.avg_watch_seconds }}s{% else %}&mdash;{% endif %}</td>
-                        <td class="num">{% if p.hook_rate is None %}&mdash;{% else %}{{ p.hook_rate }}%{% endif %}</td>
+                        {% if show_hook_rate %}<td class="num">{% if p.hook_rate is None %}&mdash;{% else %}{{ p.hook_rate }}%{% endif %}</td>{% endif %}
                     </tr>
                     {% endfor %}
                 </tbody>
@@ -558,8 +517,7 @@
 </div>
 
 <p class="text-muted small mb-4">
-    Organic metrics reported by Instagram for feed posts and reels (stories aren't included). Instagram can take up to 48 hours to finalize a post's numbers, so very recent posts may still be climbing. Paid results for boosted posts are on <a href="{% url 'tickets:meta_ads_dashboard' %}">Meta Ads</a>.
-    Click any post to see its full details.
+    Organic feed posts and reels only (no stories). Instagram can take up to 48 hours to finalize a post's numbers. Paid results are on <a href="{% url 'tickets:meta_ads_dashboard' %}">Meta Ads</a>.
     {% if data.unavailable_count %}Instagram didn't return insights for {{ data.unavailable_count }} post{{ data.unavailable_count|pluralize }}, usually ones published before the account became a professional account.{% endif %}
 </p>
 {% endif %}
@@ -690,7 +648,10 @@ document.addEventListener('DOMContentLoaded', function () {
 });
 </script>
 <script>
-document.addEventListener('DOMContentLoaded', function () {
+// Chart builders, run lazily by the Trends toggle below: a chart drawn inside a hidden
+// pane would measure 0x0.
+window.igCharts = window.igCharts || {};
+window.igCharts.cadence = function () {
     // Posts per day: stacked by format, with a trailing average line on the same
     // (posts) axis.
     var el = document.getElementById('igCadenceData');
@@ -764,11 +725,12 @@ document.addEventListener('DOMContentLoaded', function () {
             }
         }
     });
-});
+};
 </script>
 {% if has_chart %}
 <script>
-document.addEventListener('DOMContentLoaded', function () {
+window.igCharts = window.igCharts || {};
+window.igCharts.reach = function () {
     var el = document.getElementById('igChartData');
     var canvas = document.getElementById('igReachChart');
     if (!el || !canvas || typeof Chart === 'undefined') return;
@@ -863,7 +825,37 @@ document.addEventListener('DOMContentLoaded', function () {
             }
         }
     });
-});
+};
 </script>
 {% endif %}
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+    // Trends card: Reach | Posting frequency. Each chart is built the first time its
+    // pane is visible.
+    var builders = window.igCharts || {};
+    var built = {};
+    function build(key) {
+        if (built[key] || !builders[key]) return;
+        built[key] = true;
+        builders[key]();
+    }
+    document.querySelectorAll('[data-trend-pane]').forEach(function (pane) {
+        if (!pane.hidden) build(pane.dataset.trendPane);
+    });
+    document.querySelectorAll('[data-trend-tab]').forEach(function (tab) {
+        tab.addEventListener('click', function () {
+            var key = tab.dataset.trendTab;
+            document.querySelectorAll('[data-trend-tab]').forEach(function (t) {
+                var on = t === tab;
+                t.classList.toggle('active', on);
+                t.setAttribute('aria-selected', on ? 'true' : 'false');
+            });
+            document.querySelectorAll('[data-trend-pane]').forEach(function (pane) {
+                pane.hidden = pane.dataset.trendPane !== key;
+            });
+            build(key);
+        });
+    });
+});
+</script>
 {% endblock %}
