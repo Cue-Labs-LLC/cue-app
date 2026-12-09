@@ -216,34 +216,43 @@
 
 {% with t=data.totals %}
 <div class="row g-3 mb-4">
-    <div class="col-6 col-lg-3">
+    <div class="col-6 col-lg">
         <div class="stat-card stat-card--accent">
             <div class="stat-label">Posts</div>
             <div class="stat-value">{{ t.posts|intcomma }}</div>
             <div class="text-muted small mt-1">{{ t.posts_per_week }} per week &middot; {{ t.reels }} reel{{ t.reels|pluralize }}</div>
         </div>
     </div>
-    <div class="col-6 col-lg-3">
+    <div class="col-6 col-lg">
         <div class="stat-card stat-card--info">
             <div class="stat-label">Avg reach per post</div>
             <div class="stat-value">{{ t.avg_reach|intcomma_or_dash }}</div>
             <div class="text-muted small mt-1">{% if t.median_reach is not None %}Median {{ t.median_reach|intcomma }}{% if t.reach_rate is not None %} &middot; {{ t.reach_rate }}% of followers{% endif %}{% else %}Needs insights access{% endif %}</div>
         </div>
     </div>
-    <div class="col-6 col-lg-3">
+    <div class="col-6 col-lg">
         <div class="stat-card stat-card--success">
             <div class="stat-label">Engagement rate</div>
             <div class="stat-value">{% if t.engagement_rate is None %}&mdash;{% else %}{{ t.engagement_rate }}%{% endif %}</div>
             <div class="text-muted small mt-1">{% if t.interactions is not None %}{{ t.interactions|intcomma }} interactions &divide; reach{% else %}{{ t.likes|intcomma }} likes &middot; {{ t.comments|intcomma }} comments{% endif %}</div>
         </div>
     </div>
-    <div class="col-6 col-lg-3">
+    <div class="col-6 col-lg">
         <div class="stat-card stat-card--success">
             <div class="stat-label">Shares &amp; saves</div>
             <div class="stat-value">{{ t.saves_shares|intcomma_or_dash }}</div>
             <div class="text-muted small mt-1">{% if t.saves_shares is not None %}{{ t.shares|intcomma }} shares &middot; {{ t.saves|intcomma }} saves{% if t.follows_measured %} &middot; {{ t.follows|intcomma }} follows{% endif %}{% else %}Needs insights access{% endif %}</div>
         </div>
     </div>
+    {% if t.reels %}
+    <div class="col-6 col-lg">
+        <div class="stat-card stat-card--accent">
+            <div class="stat-label" title="Share of a reel's views that kept watching past the first 3 seconds (100% minus Instagram's skip rate). Weighted by views.">Reel hook rate</div>
+            <div class="stat-value">{% if t.hook_rate is None %}&mdash;{% else %}{{ t.hook_rate }}%{% endif %}</div>
+            <div class="text-muted small mt-1">{% if t.hook_rate is not None %}Watched past 3s &middot; {{ t.hook_rate_reels }} reel{{ t.hook_rate_reels|pluralize }}{% elif data.insights_permission_missing %}Needs insights access{% else %}Instagram hasn't reported skip rate for these reels yet{% endif %}</div>
+        </div>
+    </div>
+    {% endif %}
 </div>
 {% endwith %}
 
@@ -489,6 +498,7 @@
                         <th class="num{% if active_sort == 'engagement_rate' %} sorted{% endif %}" title="Likes, comments, shares, and saves divided by reach">Eng. rate</th>
                         <th class="num{% if active_sort == 'follows' %} sorted{% endif %}" title="Reported for photos and carousels only">Follows</th>
                         <th class="num" title="Average watch time (reels)">Avg watch</th>
+                        <th class="num{% if active_sort == 'hook_rate' %} sorted{% endif %}" title="Share of views that kept watching past the first 3 seconds (reels)">Hook rate</th>
                     </tr>
                 </thead>
                 <tbody>
@@ -514,6 +524,7 @@
                         <td class="num">{% if p.engagement_rate is None %}&mdash;{% else %}{{ p.engagement_rate }}%{% endif %}</td>
                         <td class="num">{{ p.follows|intcomma_or_dash }}</td>
                         <td class="num">{% if p.avg_watch_seconds %}{{ p.avg_watch_seconds }}s{% else %}&mdash;{% endif %}</td>
+                        <td class="num">{% if p.hook_rate is None %}&mdash;{% else %}{{ p.hook_rate }}%{% endif %}</td>
                     </tr>
                     {% endfor %}
                 </tbody>
@@ -828,6 +839,7 @@ document.addEventListener('DOMContentLoaded', function () {
                             var lines = [];
                             if (m.views !== null) lines.push('Views: ' + nf.format(m.views));
                             if (m.engagement_rate !== null) lines.push('Engagement: ' + m.engagement_rate + '%');
+                            if (m.hook_rate !== null && m.hook_rate !== undefined) lines.push('Hook rate: ' + m.hook_rate + '%');
                             if (chart.median_reach) lines.push((item.raw / chart.median_reach).toFixed(1) + 'x median');
                             if (m.caption) lines.push('"' + m.caption + (m.caption.length >= 80 ? '\u2026' : '') + '"');
                             return lines;

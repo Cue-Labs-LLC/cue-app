@@ -60,7 +60,7 @@ CACHE_TTL_SECONDS = 60 * 60
 # CORE_METRICS if the richer set is rejected (e.g. a metric still "in development").
 REEL_METRICS = (
     'reach', 'views', 'likes', 'comments', 'shares', 'saved', 'total_interactions',
-    'ig_reels_avg_watch_time',
+    'ig_reels_avg_watch_time', 'reels_skip_rate',
 )
 FEED_METRICS = (
     'reach', 'views', 'likes', 'comments', 'shares', 'saved', 'total_interactions',
@@ -70,6 +70,14 @@ CORE_METRICS = ('reach', 'likes', 'comments', 'shares', 'saved', 'total_interact
 # Requested together through field expansion: Meta returns only the metrics each post's
 # type supports instead of erroring, so one request covers every format.
 ALL_METRICS = tuple(dict.fromkeys(FEED_METRICS + REEL_METRICS))
+# Metrics Meta labels "estimated and in development" (reels_skip_rate, added Dec 2025).
+# If a request including them is rejected, it's retried without them before falling
+# back further, so a flaky new metric costs only the hook rate, never the whole page.
+OPTIONAL_METRICS = ('reels_skip_rate',)
+
+
+def _without_optional(metrics):
+    return tuple(m for m in metrics if m not in OPTIONAL_METRICS)
 
 FORMAT_REEL = 'reel'
 FORMAT_PHOTO = 'photo'
@@ -91,6 +99,7 @@ SORTS = OrderedDict([
     ('shares', ('Shares', 'shares')),
     ('saves', ('Saves', 'saves')),
     ('follows', ('Follows', 'follows')),
+    ('hook_rate', ('Hook rate', 'hook_rate')),
 ])
 DEFAULT_SORT = 'published'
 
@@ -156,6 +165,32 @@ def _rate(numerator, denominator):
     if not denominator or numerator is None:
         return None
     return round(numerator / denominator * 100, 1)
+
+
+def hook_rate_from_skip_rate(skip_rate):
+    """Hook rate (% of a reel's initial views that got past the first 3 seconds).
+
+    Meta's ``reels_skip_rate`` is the share of initial views skipped within 3 seconds.
+    It's documented as a percentage but Meta publishes no sample value, so a float in
+    (0, 1] is read as a fraction. A real skip rate under 1% is implausible, so the two
+    can't be confused in practice.
+    """
+    if not isinstance(skip_rate, (int, float)) or isinstance(skip_rate, bool):
+        return None
+    pct = skip_rate * 100 if isinstance(skip_rate, float) and 0 < skip_rate <= 1 else skip_rate
+    return round(100 - min(max(pct, 0), 100), 1)
+
+
+def _weighted_hook_rate(posts):
+    """View-weighted hook rate across reels, so a 50-view reel doesn't count as much as
+    a 50,000-view one. Reels without a view count fall back to an even weight."""
+    hooked = [p for p in posts if p.get('hook_rate') is not None]
+    if not hooked:
+        return None
+    if all(p.get('views') for p in hooked):
+        total_views = sum(p['views'] for p in hooked)
+        return round(sum(p['hook_rate'] * p['views'] for p in hooked) / total_views, 1)
+    return round(sum(p['hook_rate'] for p in hooked) / len(hooked), 1)
 
 
 def _avg(values):
@@ -295,9 +330,20 @@ class InstagramContentInsightsCalculator:
             benchmark(f"{FORMAT_LABELS[post['format']]}", [p for p in measured if p['format'] == post['format']]),
         ) if b]
 
+        # Hook rate is reels-only, so it's compared with the other reels' median.
+        peer_hooks = [
+            p['hook_rate'] for p in data['posts']
+            if p['id'] != media_id and p['format'] == FORMAT_REEL and p['hook_rate'] is not None
+        ]
+        typical_hook_rate = (
+            round(statistics.median(peer_hooks), 1)
+            if len(peer_hooks) >= MIN_POSTS_TO_COMPARE else None
+        )
+
         return {
             'post': post,
             'benchmarks': benchmarks,
+            'typical_hook_rate': typical_hook_rate,
             'slides': self._carousel_slides(post) if post['format'] == FORMAT_CAROUSEL else [],
             'followers': data['followers'],
             'window_label': self.window_label,
@@ -360,12 +406,21 @@ class InstagramContentInsightsCalculator:
         cached = django_cache.get(key)
         if cached is not None:
             return cached or None
-        try:
-            item = self.client.get_media_with_insights(media_id, ALL_METRICS)
-        except InstagramGraphAPIError as exc:
-            if exc.is_token_error or exc.is_rate_limited:
-                raise
-            logger.info("Instagram media %s unavailable: %s", media_id, exc)
+        item, error = None, None
+        for metrics in (ALL_METRICS, _without_optional(ALL_METRICS)):
+            try:
+                item = self.client.get_media_with_insights(media_id, metrics)
+                break
+            except InstagramGraphAPIError as exc:
+                if exc.is_token_error or exc.is_rate_limited:
+                    raise
+                error = exc
+                # Only a rejected metric is worth retrying with fewer; a deleted post
+                # ("Object does not exist") would fail the same way again.
+                if 'metric' not in str(exc).lower():
+                    break
+        if item is None:
+            logger.info("Instagram media %s unavailable: %s", media_id, error)
             django_cache.set(key, {}, CACHE_TTL_SECONDS)
             return None
         prepared = self._prepare([item])
@@ -406,7 +461,7 @@ class InstagramContentInsightsCalculator:
         token = self.organization.instagram_page_access_token or ''
         fingerprint = hashlib.sha256(token.encode()).hexdigest()[:12]
         return (
-            f'ig_content:v2:{self.organization.pk}:'
+            f'ig_content:v3:{self.organization.pk}:'
             f'{self.organization.instagram_business_account_id}:{fingerprint}'
         )
 
@@ -464,20 +519,25 @@ class InstagramContentInsightsCalculator:
 
     def _fetch_slice(self, since, until):
         """Posts published in [since, until] with their insights attached."""
-        try:
-            media = self.client.list_media_with_insights(
-                metrics=ALL_METRICS, since=since, until=until, max_items=MAX_POSTS + 1,
-            )
+        fallback_reason = None
+        for metric_set in (ALL_METRICS, _without_optional(ALL_METRICS)):
+            try:
+                media = self.client.list_media_with_insights(
+                    metrics=metric_set, since=since, until=until, max_items=MAX_POSTS + 1,
+                )
+            except InstagramGraphAPIError as exc:
+                if exc.is_token_error or exc.is_rate_limited:
+                    raise
+                fallback_reason = exc
+                if exc.is_permission_error:
+                    break
+                continue
             items = self._prepare(media)
             for item in items:
                 metrics = item.get('insights')
                 item['insights_status'] = INSIGHTS_OK if metrics else INSIGHTS_UNAVAILABLE
                 item['insights'] = metrics or {}
             return items
-        except InstagramGraphAPIError as exc:
-            if exc.is_token_error or exc.is_rate_limited:
-                raise
-            fallback_reason = exc
 
         items = self._prepare(
             self.client.list_media(since=since, until=until, max_items=MAX_POSTS + 1)
@@ -515,7 +575,8 @@ class InstagramContentInsightsCalculator:
     def _fetch_insights(self, item):
         """``(status, metrics)`` for one post; never raises."""
         preferred = REEL_METRICS if item['format'] == FORMAT_REEL else FEED_METRICS
-        for metrics in (preferred, CORE_METRICS):
+        attempts = list(dict.fromkeys((preferred, _without_optional(preferred), CORE_METRICS)))
+        for metrics in attempts:
             try:
                 return INSIGHTS_OK, self.client.get_media_insights(item['id'], metrics)
             except InstagramGraphAPIError as exc:
@@ -525,7 +586,7 @@ class InstagramContentInsightsCalculator:
                     break
                 # Unsupported metric for this media, or a post Meta has no insights
                 # for (e.g. published before the account went professional): try the
-                # core set once, then give up on this post only.
+                # smaller sets once each, then give up on this post only.
                 continue
         logger.info("Instagram insights unavailable for media %s", item.get('id'))
         return INSIGHTS_UNAVAILABLE, {}
@@ -575,6 +636,7 @@ class InstagramContentInsightsCalculator:
             'follows': metrics.get('follows'),
             'profile_visits': metrics.get('profile_visits'),
             'avg_watch_seconds': round(watch_ms / 1000, 1) if watch_ms else None,
+            'hook_rate': hook_rate_from_skip_rate(metrics.get('reels_skip_rate')),
             'engagement_rate': _rate(interactions, reach),
             'reach_rate': _rate(reach, followers),
         }
@@ -587,6 +649,7 @@ class InstagramContentInsightsCalculator:
         feed_posts = [p for p in measured if p['format'] != FORMAT_REEL]
         follows = _sum(p['follows'] for p in feed_posts)
         avg_reach = _avg(p['reach'] for p in measured)
+        measured_reels = [p for p in measured if p['format'] == FORMAT_REEL]
         return {
             'posts': len(posts),
             'measured_posts': len(measured),
@@ -605,6 +668,8 @@ class InstagramContentInsightsCalculator:
             'saves_shares': _sum([shares, saves]),
             'follows': follows,
             'follows_measured': any(p['follows'] is not None for p in feed_posts),
+            'hook_rate': _weighted_hook_rate(measured_reels),
+            'hook_rate_reels': sum(1 for p in measured_reels if p['hook_rate'] is not None),
             'likes': _sum(p['likes'] for p in posts),
             'comments': _sum(p['comments'] for p in posts),
         }
@@ -826,6 +891,7 @@ class InstagramContentInsightsCalculator:
                 'caption': post['caption'][:80],
                 'engagement_rate': post['engagement_rate'],
                 'views': post['views'],
+                'hook_rate': post['hook_rate'],
             })
             for fmt in FORMAT_LABELS:
                 series[fmt].append(post['reach'] if post['format'] == fmt else None)
