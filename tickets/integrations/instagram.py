@@ -523,6 +523,25 @@ def instagram_content_insights(request):
         query = urlencode({k: v for k, v in params.items() if v and v != defaults[k]})
         return f"?{query}{anchor}" if query else f"?{anchor}" if anchor else '?'
 
+    # The posts table only shows the core columns (the rest live in the post detail
+    # panel), so only offer sorts for visible columns. Hook rate is reels-only. Any
+    # other sort still works by URL and stays listed while active.
+    show_hook_rate = calculator.format_filter == 'reel'
+    visible_sorts = {'published', 'reach', 'views', 'engagement_rate', 'shares', 'saves'}
+    if show_hook_rate:
+        visible_sorts.add('hook_rate')
+    sort_links = [
+        (key, label, link(sort=key)) for key, (label, _field) in SORTS.items()
+        if key in visible_sorts or key == calculator.sort
+    ]
+
+    # One breakdown table under the Trends chart: monthly when grouped by month,
+    # otherwise weekly.
+    if data and calculator.group == 'month':
+        breakdown_rows, breakdown_unit = data['periods'], 'month'
+    else:
+        breakdown_rows, breakdown_unit = (data['weeks'] if data else []), 'week'
+
     format_links = [('', 'All', link(format=''))] + [
         (key, label, link(format=key)) for key, label in FORMAT_LABELS.items()
     ]
@@ -548,13 +567,16 @@ def instagram_content_insights(request):
         'window_links': [(key, label, link(window=key)) for key, label, _days in WINDOW_CHOICES],
         'active_window': calculator.window,
         'active_window_label': calculator.window_label,
-        'sort_links': [(key, label, link(sort=key)) for key, (label, _field) in SORTS.items()],
+        'sort_links': sort_links,
+        'show_hook_rate': show_hook_rate,
+        'breakdown_rows': breakdown_rows,
+        'breakdown_unit': breakdown_unit,
         'active_sort': calculator.sort,
         'active_sort_label': calculator.sort_label,
         'format_links': format_links,
         'active_format': calculator.format_filter,
         # Grouping only changes the chart, so its links jump back to the chart.
-        'group_links': [(key, label, link('#reach', group=key)) for key, label in GROUPS.items()],
+        'group_links': [(key, label, link('#trends', group=key)) for key, label in GROUPS.items()],
         'active_group': calculator.group,
         'current_url': link(),
         'refresh_url': link() + ('&' if link() != '?' else '') + 'refresh=1',
