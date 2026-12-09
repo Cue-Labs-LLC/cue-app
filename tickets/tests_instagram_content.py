@@ -790,7 +790,7 @@ class InstagramContentViewTests(_IGViewBase):
         # Sorts only for visible columns; hook rate is listed because a reel is shown.
         self.assertTrue(response.context['show_hook_rate'])
         sort_keys = [key for key, _label, _url in response.context['sort_links']]
-        self.assertEqual(sort_keys, ['published', 'reach', 'views', 'engagement_rate', 'shares', 'saves', 'hook_rate'])
+        self.assertEqual(sort_keys, ['published', 'reach', 'views', 'engagement_rate', 'comments', 'shares', 'saves', 'hook_rate'])
         self.assertContains(response, 'Caption reel1')
         self.assertContains(response, 'Reel hook rate')
         self.assertContains(response, '61.5%')
