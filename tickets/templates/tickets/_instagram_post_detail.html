@@ -69,6 +69,26 @@ link/unlink controls are wired by the page's panel JS.
     </section>
 
     <section class="igd-section">
+        <div class="igd-label d-flex justify-content-between">Custom fields<a class="text-muted fw-normal text-decoration-none" href="{% url 'tickets:instagram_post_field_list' %}">Manage</a></div>
+        {% if field_choices %}
+        <dl class="igd-fields" data-url="{% url 'tickets:instagram_post_fields_set' %}" data-csrf="{{ csrf_token }}">
+            {% for choice in field_choices %}
+            <dt><label for="igdField{{ choice.field.id }}">{{ choice.field.name }}</label></dt>
+            <dd>
+                <select id="igdField{{ choice.field.id }}" class="form-select form-select-sm js-field-select" data-field-id="{{ choice.field.id }}" data-field-name="{{ choice.field.name }}">
+                    <option value="">&mdash;</option>
+                    {% for o in choice.options %}<option value="{{ o.id }}" data-color-var="{{ o.color_var }}"{% if o.id == choice.current %} selected{% endif %}>{{ o.label }}</option>{% endfor %}
+                </select>
+                <span class="igd-field-status" aria-live="polite"></span>
+            </dd>
+            {% endfor %}
+        </dl>
+        {% else %}
+        <p class="igd-fields-empty mb-0">Group posts your own way, such as by content pillar or campaign. <a href="{% url 'tickets:instagram_post_field_create' %}">Add a custom field</a></p>
+        {% endif %}
+    </section>
+
+    <section class="igd-section">
         <div class="igd-label">Caption</div>
         <div class="igd-caption">{{ post.caption|default:"No caption" }}</div>
     </section>

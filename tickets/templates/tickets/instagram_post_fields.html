@@ -1,0 +1,88 @@
+{% extends 'tickets/base.html' %}
+
+{% block title %}Instagram Custom Fields{% endblock %}
+
+{% block extra_head %}
+<style>
+.igf-root { --opt-0: #2a78d6; --opt-1: #eb6834; --opt-2: #1baf7a; --opt-3: #f2a600; --opt-4: #ee7fac; --opt-5: #008a17; --opt-6: #6a4ce2; --opt-7: #ec4647; }
+[data-theme="dark"] .igf-root { --opt-0: #3987e5; --opt-1: #d95926; --opt-2: #199e70; --opt-3: #d28e05; --opt-4: #e24d8b; --opt-5: #0aac23; --opt-6: #9887ef; --opt-7: #eb6263; }
+.igf-field + .igf-field { border-top: 1px solid var(--border-light); }
+.igf-field { padding: 1rem 1.25rem; display: flex; flex-wrap: wrap; gap: .75rem 1.5rem; align-items: flex-start; }
+.igf-field-main { flex: 1 1 320px; }
+.igf-field-name { font-weight: 600; font-size: 1rem; margin-bottom: .1rem; }
+.igf-options { display: flex; flex-wrap: wrap; gap: .35rem; margin-top: .55rem; }
+.igf-option { display: inline-flex; align-items: center; gap: .35rem; border: 1px solid var(--border); border-radius: 999px; padding: .1rem .6rem; font-size: .8rem; }
+.igf-option .igf-count { color: var(--text-tertiary); font-variant-numeric: tabular-nums; }
+.igf-dot { width: .5rem; height: .5rem; border-radius: 50%; display: inline-block; }
+.igf-actions { display: flex; gap: .4rem; align-items: center; }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="igf-root" style="max-width: 1000px; margin: 0 auto;">
+<nav aria-label="breadcrumb" class="mb-3">
+    <ol class="breadcrumb" style="font-size: 13px;">
+        <li class="breadcrumb-item"><a href="{% url 'tickets:instagram_content_insights' %}">Instagram Content</a></li>
+        <li class="breadcrumb-item active">Custom fields</li>
+    </ol>
+</nav>
+
+<div class="page-header">
+    <div>
+        <h1>Instagram custom fields</h1>
+        <p class="page-header-subtitle mb-0">Your own categories for posts, such as content pillar or campaign. Tag posts from the Instagram Content page, then compare or filter the charts by them.</p>
+    </div>
+    <div class="page-header-actions">
+        <a href="{% url 'tickets:instagram_post_field_create' %}" class="btn btn-primary btn-sm"><i class="bi bi-plus-lg"></i> Add field</a>
+    </div>
+</div>
+
+{% if rows %}
+<div class="card">
+    <div class="card-body p-0">
+        {% for row in rows %}
+        <div class="igf-field">
+            <div class="igf-field-main">
+                <div class="igf-field-name">{{ row.field.name }}</div>
+                <div class="text-muted small">{{ row.tagged_posts }} tagged post{{ row.tagged_posts|pluralize }}</div>
+                <div class="igf-options">
+                    {% for o in row.options %}
+                    <span class="igf-option"><span class="igf-dot" style="background: var({{ o.color_var }})"></span>{{ o.option.label }}<span class="igf-count">{{ o.posts }}</span></span>
+                    {% endfor %}
+                </div>
+            </div>
+            <div class="igf-actions">
+                <a class="btn btn-sm btn-outline-secondary" href="{% url 'tickets:instagram_content_insights' %}?compare={{ row.field.id }}#trends">Compare</a>
+                <a class="btn btn-sm btn-outline-secondary" href="{% url 'tickets:instagram_post_field_edit' row.field.id %}">Edit</a>
+                <form method="post" action="{% url 'tickets:instagram_post_field_delete' row.field.id %}" class="js-confirm-delete"
+                      data-confirm="Delete &quot;{{ row.field.name }}&quot;?{% if row.tagged_posts %} Its values will be removed from {{ row.tagged_posts }} post{{ row.tagged_posts|pluralize }}.{% endif %}">
+                    {% csrf_token %}
+                    <button type="submit" class="btn btn-sm btn-outline-danger" aria-label="Delete {{ row.field.name }}"><i class="bi bi-trash"></i></button>
+                </form>
+            </div>
+        </div>
+        {% endfor %}
+    </div>
+</div>
+{% else %}
+<div class="card">
+    <div class="card-body">
+        <div class="empty-state">
+            <i class="bi bi-tags"></i>
+            <p>No custom fields yet. Add one, such as "Content pillar" with options like Lineup announce, Behind the scenes, and Recap.</p>
+            <a href="{% url 'tickets:instagram_post_field_create' %}" class="btn btn-primary">Add a custom field</a>
+        </div>
+    </div>
+</div>
+{% endif %}
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+document.addEventListener('submit', function (event) {
+    var form = event.target.closest('.js-confirm-delete');
+    if (form && !window.confirm(form.dataset.confirm)) event.preventDefault();
+});
+</script>
+{% endblock %}

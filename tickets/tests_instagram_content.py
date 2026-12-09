@@ -1304,3 +1304,339 @@ class PostPanelStylingTests(TestCase):
         self.assertIn('igd-metrics', used)
         missing = sorted(c for c in used if not re.search(r'\.' + re.escape(c) + r'[\s{,.:\[]', page))
         self.assertEqual(missing, [])
+
+
+# ---------------------------------------------------------------------------
+# Custom fields on Instagram posts
+# ---------------------------------------------------------------------------
+
+def _make_post_field(org, name='Content pillar', labels=('Lineup', 'BTS', 'Recap')):
+    from .models import CustomField, CustomFieldOption
+    field = CustomField.objects.create(
+        organization=org, name=name, applies_to=CustomField.APPLIES_TO_INSTAGRAM_POST,
+    )
+    options = [
+        CustomFieldOption.objects.create(custom_field=field, label=label, order=i)
+        for i, label in enumerate(labels)
+    ]
+    return field, options
+
+
+def _tag(org, media_id, field, option):
+    from .models import InstagramPostCustomFieldValue
+    return InstagramPostCustomFieldValue.objects.create(
+        organization=org, ig_media_id=media_id, custom_field=field, custom_field_option=option,
+    )
+
+
+class PostCustomFieldCalculatorTests(TestCase):
+    def setUp(self):
+        cache.clear()
+        self.org = Organization.objects.create(
+            name='IG Fields Org', slug='ig-fields-org',
+            instagram_page_access_token='tok', instagram_business_account_id='1784',
+        )
+        self.field, (self.lineup, self.bts, self.recap) = _make_post_field(self.org)
+        _tag(self.org, 'reel1', self.field, self.recap)
+        _tag(self.org, 'photo1', self.field, self.recap)
+        _tag(self.org, 'carousel1', self.field, self.lineup)
+
+    def _calc(self, **kwargs):
+        return InstagramContentInsightsCalculator(self.org, client=_standard_client(), **kwargs)
+
+    def test_values_are_attached_to_rows(self):
+        data = self._calc().calculate()
+        rows = {p['id']: p for p in data['posts']}
+        self.assertEqual(rows['reel1']['fields'][self.field.pk], self.recap)
+        self.assertEqual([v['label'] for v in rows['carousel1']['field_values']], ['Lineup'])
+        self.assertEqual(rows['carousel1']['field_values'][0]['color_var'], '--opt-0')
+        self.assertEqual(rows['reel1']['field_values'][0]['color_var'], '--opt-2')
+
+    def test_compare_by_field_splits_charts_and_breakdown(self):
+        from .models import InstagramPostCustomFieldValue
+        InstagramPostCustomFieldValue.objects.filter(ig_media_id='photo1').delete()
+        data = self._calc(compare=str(self.field.pk), group='week').calculate()
+        self.assertEqual(data['compare'], {'key': str(self.field.pk), 'label': 'Content pillar'})
+        tiles = {t['label']: t for t in data['formats']}
+        self.assertEqual(set(tiles), {'Lineup', 'Recap', 'Untagged'})  # BTS has no posts
+        self.assertEqual(tiles['Recap']['avg_reach'], 900)
+        self.assertEqual(tiles['Untagged']['tag'], f'none-{self.field.pk}')
+        self.assertTrue(tiles['Untagged']['untagged'])
+        series = {s['label']: s for s in data['chart']['series']}
+        self.assertEqual(set(series), {'Lineup', 'Recap', 'Untagged'})
+        self.assertEqual(series['Recap']['data'][-1], 900)
+        self.assertEqual(series['Untagged']['color_var'], '--opt-none')
+        cadence = {s['label'] for s in data['cadence']['series']}
+        self.assertEqual(cadence, {'Lineup', 'Recap', 'Untagged'})
+        week = data['weeks'][-1]
+        self.assertEqual(sum(g['posts'] for g in week['posts_by_group']), week['posts'])
+
+    def test_post_chart_meta_names_the_compared_value(self):
+        data = self._calc(compare=str(self.field.pk)).calculate()
+        self.assertEqual({m['group'] for m in data['chart']['meta']}, {'Recap', 'Lineup'})
+        plain = self._calc().calculate()
+        self.assertEqual({m['group'] for m in plain['chart']['meta']}, {None})
+
+    def test_tag_filter_narrows_posts_and_charts_but_not_totals(self):
+        data = self._calc(tag=str(self.recap.pk)).calculate()
+        self.assertEqual({p['id'] for p in data['posts']}, {'reel1', 'photo1'})
+        self.assertEqual(data['active_tag']['option'], self.recap)
+        self.assertEqual(data['totals']['posts'], 3)
+        self.assertEqual(sum(v for s in data['chart']['series'] for v in s['data'] if v), 1200)
+
+    def test_untagged_filter(self):
+        from .models import InstagramPostCustomFieldValue
+        InstagramPostCustomFieldValue.objects.filter(ig_media_id='photo1').delete()
+        data = self._calc(tag=f'none-{self.field.pk}').calculate()
+        self.assertEqual([p['id'] for p in data['posts']], ['photo1'])
+
+    def test_invalid_compare_and_tag_fall_back(self):
+        other_org = Organization.objects.create(name='Other', slug='other-ig-fields')
+        other_field, (other_option, *_rest) = _make_post_field(other_org)
+        calc = self._calc(compare=str(other_field.pk), tag=str(other_option.pk))
+        self.assertEqual(calc.compare, 'format')
+        self.assertEqual(calc.tag, '')
+        data = calc.calculate()
+        self.assertEqual(len(data['posts']), 3)
+        self.assertEqual({s['key'] for s in data['chart']['series']}, {'reel', 'photo', 'carousel'})
+        self.assertEqual(self._calc(compare='junk', tag='none-junk').compare, 'format')
+
+    def test_other_orgs_values_and_event_fields_are_ignored(self):
+        from .models import CustomField, CustomFieldOption
+        other_org = Organization.objects.create(name='Other', slug='other-ig-fields')
+        _tag(other_org, 'photo1', self.field, self.bts)  # stray row under another org
+        event_field = CustomField.objects.create(organization=self.org, name='Event Type')
+        CustomFieldOption.objects.create(custom_field=event_field, label='Day Party')
+        calc = self._calc()
+        self.assertEqual([f.pk for f in calc.post_fields], [self.field.pk])
+        rows = {p['id']: p for p in calc.calculate()['posts']}
+        self.assertEqual(rows['photo1']['fields'][self.field.pk], self.recap)
+
+    def test_post_detail_benchmarks_against_same_value(self):
+        from .models import InstagramPostCustomFieldValue
+        _tag(self.org, 'old', self.field, self.recap)
+        InstagramPostCustomFieldValue.objects.filter(ig_media_id='carousel1').update(custom_field_option=self.recap)
+        client = _standard_client()
+        client.insights['old'] = {'reach': 500, 'total_interactions': 20}
+        calc = InstagramContentInsightsCalculator(self.org, window='365d', client=client)
+        detail = calc.post_detail('reel1')
+        labels = [b['label'] for b in detail['benchmarks']]
+        self.assertIn('Recap', labels)
+        recap = next(b for b in detail['benchmarks'] if b['label'] == 'Recap')
+        self.assertEqual(recap['peers'], 3)  # photo1, carousel1, old (not itself)
+        choice = detail['field_choices'][0]
+        self.assertEqual(choice['current'], self.recap.pk)
+        self.assertEqual([o['label'] for o in choice['options']], ['Lineup', 'BTS', 'Recap'])
+
+
+class _PostFieldViewBase(_IGViewBase):
+    def setUp(self):
+        super().setUp()
+        self._connect()
+        self.creator = User.objects.create_user(
+            username='igcreator', email='igcreator@example.com', password='testpass123',
+        )
+        role = UserProfile.OrgRole.SOCIAL_CONTENT_CREATOR
+        UserProfile.objects.create(user=self.creator, organization=self.org, org_role=role)
+        OrganizationMembership.objects.create(user=self.creator, organization=self.org, org_role=role)
+        self.field, (self.lineup, self.bts, self.recap) = _make_post_field(self.org)
+        self.fake = _standard_client()
+
+    def _patched(self):
+        return patch('tickets.services.instagram.content_insights.InstagramGraphClient', return_value=self.fake)
+
+
+class PostFieldSetTests(_PostFieldViewBase):
+    set_url = reverse('tickets:instagram_post_fields_set')
+
+    def _post(self, media_ids, field_id, option_id='', ajax=True):
+        headers = {'HTTP_X_REQUESTED_WITH': 'XMLHttpRequest'} if ajax else {}
+        with self._patched():
+            return self.client.post(self.set_url, {
+                'media_ids': media_ids, 'field_id': str(field_id), 'option_id': str(option_id),
+            }, **headers)
+
+    def _values(self):
+        from .models import InstagramPostCustomFieldValue
+        return dict(InstagramPostCustomFieldValue.objects.values_list('ig_media_id', 'custom_field_option__label'))
+
+    def test_set_update_and_clear_one_post(self):
+        self._login()
+        response = self._post(['reel1'], self.field.pk, self.recap.pk)
+        self.assertEqual(response.status_code, 200)
+        body = response.json()
+        self.assertEqual(body['option']['label'], 'Recap')
+        self.assertEqual(body['option']['color_var'], '--opt-2')
+        self.assertEqual(self._values(), {'reel1': 'Recap'})
+        self._post(['reel1'], self.field.pk, self.bts.pk)
+        self.assertEqual(self._values(), {'reel1': 'BTS'})
+        response = self._post(['reel1'], self.field.pk, '')
+        self.assertIsNone(response.json()['option'])
+        self.assertEqual(self._values(), {})
+
+    def test_bulk_set(self):
+        self._login()
+        _tag(self.org, 'photo1', self.field, self.bts)
+        response = self._post(['reel1', 'photo1', 'carousel1'], self.field.pk, self.lineup.pk)
+        self.assertEqual(response.json()['updated'], 3)
+        self.assertEqual(self._values(), {'reel1': 'Lineup', 'photo1': 'Lineup', 'carousel1': 'Lineup'})
+
+    def test_creator_can_tag(self):
+        self._login('igcreator@example.com')
+        self.assertEqual(self._post(['reel1'], self.field.pk, self.recap.pk).status_code, 200)
+        from .models import InstagramPostCustomFieldValue
+        self.assertEqual(InstagramPostCustomFieldValue.objects.get().set_by, self.creator)
+
+    def test_rejections(self):
+        from .models import CustomField, CustomFieldOption
+        self._login()
+        other_field, (other_option, *_rest) = _make_post_field(self.org, name='Campaign')
+        self.assertEqual(self._post(['reel1'], self.field.pk, other_option.pk).status_code, 404)
+        other_org = Organization.objects.create(name='Other', slug='other-ig-fields')
+        foreign_field, (foreign_option, *_rest) = _make_post_field(other_org)
+        self.assertEqual(self._post(['reel1'], foreign_field.pk, foreign_option.pk).status_code, 404)
+        event_field = CustomField.objects.create(organization=self.org, name='Event Type')
+        event_option = CustomFieldOption.objects.create(custom_field=event_field, label='Day Party')
+        self.assertEqual(self._post(['reel1'], event_field.pk, event_option.pk).status_code, 404)
+        self.assertEqual(self._post(['not-mine'], self.field.pk, self.recap.pk).status_code, 404)
+        self.assertEqual(self._post([], self.field.pk, self.recap.pk).status_code, 400)
+        self.assertEqual(self._values(), {})
+
+    def test_hosts_are_forbidden(self):
+        self._login('ighost@example.com')
+        self.assertNotEqual(self._post(['reel1'], self.field.pk, self.recap.pk).status_code, 200)
+        self.assertEqual(self._values(), {})
+
+    def test_non_ajax_redirects_back(self):
+        self._login()
+        response = self._post(['reel1'], self.field.pk, self.recap.pk, ajax=False)
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(self._values(), {'reel1': 'Recap'})
+
+
+class PostFieldManageTests(_PostFieldViewBase):
+    def _formset_data(self, labels, prefix='options', existing=()):
+        data = {
+            f'{prefix}-TOTAL_FORMS': str(len(labels)),
+            f'{prefix}-INITIAL_FORMS': str(len(existing)),
+            f'{prefix}-MIN_NUM_FORMS': '0',
+            f'{prefix}-MAX_NUM_FORMS': '1000',
+        }
+        for i, label in enumerate(labels):
+            data[f'{prefix}-{i}-label'] = label
+            data[f'{prefix}-{i}-order'] = '0'
+            if i < len(existing):
+                data[f'{prefix}-{i}-id'] = str(existing[i].pk)
+        return data
+
+    def test_creator_can_create_field_with_ordered_options(self):
+        from .models import CustomField
+        self._login('igcreator@example.com')
+        response = self.client.post(
+            reverse('tickets:instagram_post_field_create'),
+            {'name': 'Campaign', **self._formset_data(['Spring', 'Summer'])},
+        )
+        self.assertRedirects(response, reverse('tickets:instagram_post_field_list'), fetch_redirect_response=False)
+        field = CustomField.objects.get(name='Campaign')
+        self.assertEqual(field.applies_to, CustomField.APPLIES_TO_INSTAGRAM_POST)
+        self.assertEqual(field.organization, self.org)
+        self.assertEqual([(o.label, o.order) for o in field.options.all()], [('Spring', 0), ('Summer', 1)])
+
+    def test_field_needs_an_option(self):
+        from .models import CustomField
+        self._login()
+        response = self.client.post(
+            reverse('tickets:instagram_post_field_create'),
+            {'name': 'Empty', **self._formset_data([''])},
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertFalse(CustomField.objects.filter(name='Empty').exists())
+
+    def test_edit_renames_and_removes_option(self):
+        self._login()
+        data = {'name': 'Pillar', **self._formset_data(['Lineup', 'BTS', 'Recap'], existing=[self.lineup, self.bts, self.recap])}
+        data['options-1-DELETE'] = 'on'
+        _tag(self.org, 'reel1', self.field, self.bts)
+        response = self.client.post(reverse('tickets:instagram_post_field_edit', args=[self.field.pk]), data)
+        self.assertEqual(response.status_code, 302)
+        self.field.refresh_from_db()
+        self.assertEqual(self.field.name, 'Pillar')
+        self.assertEqual([(o.label, o.order) for o in self.field.options.all()], [('Lineup', 0), ('Recap', 1)])
+        from .models import InstagramPostCustomFieldValue
+        self.assertFalse(InstagramPostCustomFieldValue.objects.exists())
+
+    def test_list_and_delete(self):
+        from .models import CustomField, InstagramPostCustomFieldValue
+        _tag(self.org, 'reel1', self.field, self.recap)
+        self._login('igcreator@example.com')
+        response = self.client.get(reverse('tickets:instagram_post_field_list'))
+        self.assertContains(response, 'Content pillar')
+        self.assertContains(response, '1 tagged post')
+        self.client.post(reverse('tickets:instagram_post_field_delete', args=[self.field.pk]))
+        self.assertFalse(CustomField.objects.filter(pk=self.field.pk).exists())
+        self.assertFalse(InstagramPostCustomFieldValue.objects.exists())
+
+    def test_other_orgs_and_event_fields_404(self):
+        from .models import CustomField
+        other_org = Organization.objects.create(name='Other', slug='other-ig-fields')
+        foreign_field, _options = _make_post_field(other_org)
+        event_field = CustomField.objects.create(organization=self.org, name='Event Type')
+        self._login()
+        for field in (foreign_field, event_field):
+            self.assertEqual(self.client.get(reverse('tickets:instagram_post_field_edit', args=[field.pk])).status_code, 404)
+            self.assertEqual(self.client.post(reverse('tickets:instagram_post_field_delete', args=[field.pk])).status_code, 404)
+        self.assertTrue(CustomField.objects.filter(pk=event_field.pk).exists())
+
+    def test_hosts_are_forbidden(self):
+        self._login('ighost@example.com')
+        self.assertNotEqual(self.client.get(reverse('tickets:instagram_post_field_list')).status_code, 200)
+
+
+class PostFieldIsolationTests(_PostFieldViewBase):
+    """Instagram-post fields must never leak onto event forms or event field settings."""
+
+    def test_event_form_and_settings_list_skip_post_fields(self):
+        from .forms import EventForm
+        from .models import CustomField
+        event_field = CustomField.objects.create(organization=self.org, name='Event Type')
+        form = EventForm(organization=self.org)
+        self.assertIn(f'custom_field_{event_field.pk}', form.fields)
+        self.assertNotIn(f'custom_field_{self.field.pk}', form.fields)
+        self._login()
+        response = self.client.get(reverse('tickets:custom_field_list'))
+        self.assertContains(response, 'Event Type')
+        self.assertNotContains(response, 'Content pillar')
+        response = self.client.get(reverse('tickets:custom_field_edit', args=[self.field.pk]))
+        self.assertEqual(response.status_code, 404)
+
+
+class PostFieldPageTests(_PostFieldViewBase):
+    def _get(self, query=''):
+        with self._patched():
+            return self.client.get(self.url + query)
+
+    def test_page_renders_compare_and_filter_controls(self):
+        _tag(self.org, 'reel1', self.field, self.recap)
+        self._login('igcreator@example.com')
+        response = self._get(f'?compare={self.field.pk}&tag={self.recap.pk}&sort=reach')
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, 'Compare by')
+        self.assertContains(response, 'Content pillar: Recap')
+        self.assertContains(response, 'id="igBulkBar"')
+        # Controls keep the other params.
+        self.assertContains(response, f'group=week&amp;sort=reach&amp;compare={self.field.pk}&amp;tag={self.recap.pk}#trends')
+        self.assertEqual([p['id'] for p in response.context['page_obj']], ['reel1'])
+
+    def test_no_fields_shows_add_prompt(self):
+        self.field.delete()
+        self._login()
+        response = self._get()
+        self.assertContains(response, 'Add a custom field')
+        self.assertNotContains(response, 'id="igBulkBar"')
+
+    def test_breakdown_tiles_follow_compare(self):
+        _tag(self.org, 'reel1', self.field, self.recap)
+        self._login()
+        response = self._get(f'?compare={self.field.pk}')
+        self.assertContains(response, 'By Content pillar')
+        self.assertContains(response, 'Tag these posts')
