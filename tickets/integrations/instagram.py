@@ -524,9 +524,10 @@ def instagram_content_insights(request):
         return f"?{query}{anchor}" if query else f"?{anchor}" if anchor else '?'
 
     # The posts table only shows the core columns (the rest live in the post detail
-    # panel), so only offer sorts for visible columns. Hook rate is reels-only. Any
-    # other sort still works by URL and stays listed while active.
-    show_hook_rate = calculator.format_filter == 'reel'
+    # panel), so only offer sorts for visible columns. Hook rate shows whenever the
+    # listed posts include a reel (photos and carousels get a dash). Any other sort
+    # still works by URL and stays listed while active.
+    show_hook_rate = bool(data) and any(p['format'] == 'reel' for p in data['posts'])
     visible_sorts = {'published', 'reach', 'views', 'engagement_rate', 'shares', 'saves'}
     if show_hook_rate:
         visible_sorts.add('hook_rate')

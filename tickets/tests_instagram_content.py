@@ -787,10 +787,10 @@ class InstagramContentViewTests(_IGViewBase):
         self.assertContains(response, 'Weekly breakdown')
         self.assertContains(response, 'id="igBreakdownTable"', count=1)
         self.assertContains(response, 'data-trend-tab="cadence"')
-        # Default view: no hook-rate column, and sorts only for visible columns.
-        self.assertFalse(response.context['show_hook_rate'])
+        # Sorts only for visible columns; hook rate is listed because a reel is shown.
+        self.assertTrue(response.context['show_hook_rate'])
         sort_keys = [key for key, _label, _url in response.context['sort_links']]
-        self.assertEqual(sort_keys, ['published', 'reach', 'views', 'engagement_rate', 'shares', 'saves'])
+        self.assertEqual(sort_keys, ['published', 'reach', 'views', 'engagement_rate', 'shares', 'saves', 'hook_rate'])
         self.assertContains(response, 'Caption reel1')
         self.assertContains(response, 'Reel hook rate')
         self.assertContains(response, '61.5%')
@@ -810,16 +810,23 @@ class InstagramContentViewTests(_IGViewBase):
         self.assertContains(response, 'class="ig-format-tile"', count=3)
         self.assertNotContains(self._get_page('?window=30d&format=photo'), 'id="formats"')
 
-    def test_hook_rate_column_and_sort_only_for_reels(self):
+    def test_hook_rate_column_shown_when_reels_are_listed(self):
         self._connect()
         self._login()
+        # Mixed formats: the column shows; the reel has a value, other formats a dash.
         response = self._get_page('?window=30d')
-        self.assertNotContains(response, '>Hook rate</th>')
-        response = self._get_page('?window=30d&format=reel')
         self.assertTrue(response.context['show_hook_rate'])
         self.assertContains(response, '>Hook rate</th>', count=1)
+        self.assertContains(response, '<td class="num">61.5%</td>', count=1)
+        self.assertContains(response, 'title="Hook rate is reported for reels only"', count=2)
         sort_keys = [key for key, _label, _url in response.context['sort_links']]
         self.assertIn('hook_rate', sort_keys)
+        # No reels listed: no column, no sort.
+        response = self._get_page('?window=30d&format=photo')
+        self.assertFalse(response.context['show_hook_rate'])
+        self.assertNotContains(response, '>Hook rate</th>')
+        sort_keys = [key for key, _label, _url in response.context['sort_links']]
+        self.assertNotIn('hook_rate', sort_keys)
 
     def test_hidden_column_sort_stays_listed_while_active(self):
         self._connect()
