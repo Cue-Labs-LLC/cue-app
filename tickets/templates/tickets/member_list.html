@@ -42,6 +42,10 @@
                     <td><span class="badge bg-info text-dark">Ads Analyst</span></td>
                     <td>View the Meta Ads page only, with spend amounts hidden; no access to anything else in the organization</td>
                 </tr>
+                <tr>
+                    <td><span class="badge bg-success">Social Content Creator</span></td>
+                    <td>View the Instagram content analytics page only; no access to anything else in the organization</td>
+                </tr>
             </tbody>
         </table>
     </div>
@@ -195,7 +199,14 @@
                             <span class="badge bg-primary">{{ profile.get_org_role_display|default:"-" }}</span>
                             {% endif %}
                         </td>
-                        <td></td>
+                        <td class="text-end">
+                            {% if profile.user != request.user %}{% if is_org_owner or is_org_admin and profile.org_role != 'owner' and profile.org_role != 'admin' %}
+                            <form method="post" action="{% url 'tickets:member_remove' profile.id %}" class="d-inline" onsubmit="return confirm('Remove {{ profile.user.get_full_name|default:profile.user.email|escapejs }} from {{ org_name|escapejs }}? They will lose access immediately.');">
+                                {% csrf_token %}
+                                <button type="submit" class="btn btn-sm btn-outline-danger">Remove</button>
+                            </form>
+                            {% endif %}{% endif %}
+                        </td>
                     </tr>
                     {% endfor %}
                 </tbody>

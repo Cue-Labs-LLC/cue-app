@@ -8505,6 +8505,146 @@ class MultiOrgTests(TestCase):
         self.assertEqual(membership.org_role, UserProfile.OrgRole.ADMIN)
 
 
+class MemberRemoveTests(TestCase):
+    """member_remove: owners/admins take a member out of the active org."""
+
+    def setUp(self):
+        self.client = Client()
+        self.org_a = Organization.objects.create(name='Org A', slug='org-a')
+        self.org_b = Organization.objects.create(name='Org B', slug='org-b')
+        self.owner = self._make_member('owner@test.com', self.org_a, UserProfile.OrgRole.OWNER)
+        self.host = self._make_member('host@test.com', self.org_a, UserProfile.OrgRole.HOST)
+        self._login(self.owner)
+
+    def _make_member(self, email, org, org_role):
+        user = User.objects.create_user(username=email, email=email, password='testpass123')
+        UserProfile.objects.create(user=user, organization=org, org_role=org_role)
+        OrganizationMembership.objects.create(user=user, organization=org, org_role=org_role)
+        return user
+
+    def _login(self, user, org=None):
+        self.client.logout()
+        self.client.login(username=user.email, password='testpass123')
+        session = self.client.session
+        session['_org_id'] = str((org or self.org_a).pk)
+        session.save()
+
+    def _membership(self, user, org=None):
+        return OrganizationMembership.objects.get(user=user, organization=org or self.org_a)
+
+    def _remove(self, user, org=None):
+        return self.client.post(
+            reverse('tickets:member_remove', args=[self._membership(user, org).pk]),
+        )
+
+    def test_owner_removes_host(self):
+        response = self._remove(self.host)
+        self.assertRedirects(response, reverse('tickets:member_list'), fetch_redirect_response=False)
+        self.assertFalse(
+            OrganizationMembership.objects.filter(user=self.host, organization=self.org_a).exists()
+        )
+        profile = UserProfile.objects.get(user=self.host)
+        self.assertIsNone(profile.organization_id)
+        self.assertIsNone(profile.org_role)
+
+    def test_profile_repointed_to_remaining_membership(self):
+        OrganizationMembership.objects.create(
+            user=self.host, organization=self.org_b, org_role=UserProfile.OrgRole.ADMIN,
+        )
+        self._remove(self.host)
+        profile = UserProfile.objects.get(user=self.host)
+        self.assertEqual(profile.organization_id, self.org_b.pk)
+        self.assertEqual(profile.org_role, UserProfile.OrgRole.ADMIN)
+
+    def test_profile_with_other_primary_org_left_unchanged(self):
+        other = self._make_member('other@test.com', self.org_b, UserProfile.OrgRole.OWNER)
+        OrganizationMembership.objects.create(
+            user=other, organization=self.org_a, org_role=UserProfile.OrgRole.HOST,
+        )
+        self._remove(other)
+        profile = UserProfile.objects.get(user=other)
+        self.assertEqual(profile.organization_id, self.org_b.pk)
+        self.assertEqual(profile.org_role, UserProfile.OrgRole.OWNER)
+
+    def test_cannot_remove_self(self):
+        self._remove(self.owner)
+        self.assertTrue(
+            OrganizationMembership.objects.filter(user=self.owner, organization=self.org_a).exists()
+        )
+
+    def test_admin_can_remove_host(self):
+        admin = self._make_member('admin@test.com', self.org_a, UserProfile.OrgRole.ADMIN)
+        self._login(admin)
+        self._remove(self.host)
+        self.assertFalse(
+            OrganizationMembership.objects.filter(user=self.host, organization=self.org_a).exists()
+        )
+
+    def test_admin_cannot_remove_owner_or_admin(self):
+        admin = self._make_member('admin@test.com', self.org_a, UserProfile.OrgRole.ADMIN)
+        other_admin = self._make_member('admin2@test.com', self.org_a, UserProfile.OrgRole.ADMIN)
+        self._login(admin)
+        self._remove(self.owner)
+        self._remove(other_admin)
+        self.assertTrue(
+            OrganizationMembership.objects.filter(user=self.owner, organization=self.org_a).exists()
+        )
+        self.assertTrue(
+            OrganizationMembership.objects.filter(user=other_admin, organization=self.org_a).exists()
+        )
+
+    def test_host_forbidden(self):
+        doorman = self._make_member('door@test.com', self.org_a, UserProfile.OrgRole.DOORMAN)
+        self._login(self.host)
+        response = self._remove(doorman)
+        self.assertEqual(response.status_code, 403)
+        self.assertTrue(
+            OrganizationMembership.objects.filter(user=doorman, organization=self.org_a).exists()
+        )
+
+    def test_membership_in_other_org_404(self):
+        outsider = self._make_member('outsider@test.com', self.org_b, UserProfile.OrgRole.HOST)
+        response = self._remove(outsider, self.org_b)
+        self.assertEqual(response.status_code, 404)
+        self.assertTrue(
+            OrganizationMembership.objects.filter(user=outsider, organization=self.org_b).exists()
+        )
+
+    def test_get_not_allowed(self):
+        response = self.client.get(
+            reverse('tickets:member_remove', args=[self._membership(self.host).pk]),
+        )
+        self.assertEqual(response.status_code, 405)
+
+    def test_device_tokens_for_org_deleted(self):
+        DeviceToken.objects.create(organizer=self.host, organization=self.org_a, token='tok-a')
+        DeviceToken.objects.create(organizer=self.host, organization=self.org_b, token='tok-b')
+        self._remove(self.host)
+        self.assertEqual(
+            list(DeviceToken.objects.filter(organizer=self.host).values_list('token', flat=True)),
+            ['tok-b'],
+        )
+
+    def test_removed_user_loses_access(self):
+        removed_client = Client()
+        removed_client.login(username=self.host.email, password='testpass123')
+        session = removed_client.session
+        session['_org_id'] = str(self.org_a.pk)
+        session.save()
+        self._remove(self.host)
+        response = removed_client.get(reverse('tickets:home'))
+        self.assertRedirects(response, reverse('tickets:org_required'), fetch_redirect_response=False)
+
+    def test_member_list_shows_remove_button(self):
+        response = self.client.get(reverse('tickets:member_list'))
+        self.assertContains(
+            response, reverse('tickets:member_remove', args=[self._membership(self.host).pk]),
+        )
+        self.assertNotContains(
+            response, reverse('tickets:member_remove', args=[self._membership(self.owner).pk]),
+        )
+
+
 class PublicEventPreviewMetadataTests(TestCase):
     def setUp(self):
         self.client = Client()
