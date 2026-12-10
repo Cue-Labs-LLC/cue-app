@@ -4,8 +4,7 @@
 
 {% block extra_head %}
 <style>
-.igf-root { --opt-0: #2a78d6; --opt-1: #eb6834; --opt-2: #1baf7a; --opt-3: #f2a600; --opt-4: #ee7fac; --opt-5: #008a17; --opt-6: #6a4ce2; --opt-7: #ec4647; }
-[data-theme="dark"] .igf-root { --opt-0: #3987e5; --opt-1: #d95926; --opt-2: #199e70; --opt-3: #d28e05; --opt-4: #e24d8b; --opt-5: #0aac23; --opt-6: #9887ef; --opt-7: #eb6263; }
+{% include 'tickets/_ig_option_palette_css.html' %}
 .igf-field + .igf-field { border-top: 1px solid var(--border-light); }
 .igf-field { padding: 1rem 1.25rem; display: flex; flex-wrap: wrap; gap: .75rem 1.5rem; align-items: flex-start; }
 .igf-field-main { flex: 1 1 320px; }
@@ -19,7 +18,7 @@
 {% endblock %}
 
 {% block content %}
-<div class="igf-root" style="max-width: 1000px; margin: 0 auto;">
+<div class="igf-root ig-opt-palette" style="max-width: 1000px; margin: 0 auto;">
 <nav aria-label="breadcrumb" class="mb-3">
     <ol class="breadcrumb" style="font-size: 13px;">
         <li class="breadcrumb-item"><a href="{% url 'tickets:instagram_content_insights' %}">Instagram Content</a></li>

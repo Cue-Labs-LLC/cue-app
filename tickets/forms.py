@@ -2096,12 +2096,6 @@ class InstagramPostFieldForm(forms.ModelForm):
         labels = {'name': 'Field name'}
         help_texts = {'name': 'For example "Content pillar" or "Campaign".'}
 
-    def __init__(self, *args, **kwargs):
-        super().__init__(*args, **kwargs)
-        self.helper = FormHelper()
-        self.helper.form_tag = False
-        self.helper.layout = Layout(Field('name'))
-
 
 CustomFieldOptionFormSet = inlineformset_factory(
     CustomField,

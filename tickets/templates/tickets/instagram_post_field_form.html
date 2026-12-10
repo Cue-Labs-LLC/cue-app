@@ -1,10 +1,67 @@
 {% extends 'tickets/base.html' %}
-{% load crispy_forms_tags %}
 
 {% block title %}{% if field %}Edit{% else %}New{% endif %} Instagram Custom Field{% endblock %}
 
+{% block extra_head %}
+<script defer src="https://cdn.jsdelivr.net/npm/sortablejs@1.15.0/Sortable.min.js"></script>
+<style>
+{% include 'tickets/_ig_option_palette_css.html' %}
+.igo-card { border: 1px solid var(--border); border-radius: 12px; background: var(--bg-surface); }
+.igo-card + .igo-card { margin-top: 1rem; }
+.igo-card-body { padding: 1.25rem 1.5rem; }
+.igo-card-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: .25rem .75rem; padding: 1.1rem 1.5rem .35rem; }
+.igo-card-head h2 { font-size: 1rem; font-weight: 600; margin: 0; }
+.igo-hint { font-size: .8rem; color: var(--text-secondary); }
+
+.igo-name label { font-size: .68rem; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--text-secondary); margin-bottom: .4rem; display: block; }
+.igo-name input { font-size: 1.05rem; font-weight: 500; }
+
+.igo-list { list-style: none; margin: .5rem 0 0; padding: 0 .75rem; }
+.igo-row { display: flex; align-items: center; gap: .5rem; padding: .2rem .5rem; border-radius: 8px; transition: background .15s; }
+.igo-row:hover, .igo-row:focus-within { background: var(--bg-inset); }
+.igo-row.sortable-ghost { opacity: .35; }
+.igo-row.sortable-chosen { background: var(--bg-inset); box-shadow: 0 6px 18px rgba(0,0,0,.08); }
+.igo-row.is-flash { animation: igo-flash .9s ease; }
+@keyframes igo-flash { 0%, 100% { background: transparent; } 30% { background: var(--bg-inset); box-shadow: 0 0 0 2px var(--text-tertiary) inset; } }
+.igo-handle { border: 0; background: none; color: var(--text-tertiary); cursor: grab; padding: .35rem .15rem; line-height: 1; border-radius: 4px; }
+.igo-handle:hover, .igo-handle:focus-visible { color: var(--text-primary); }
+.igo-handle:active { cursor: grabbing; }
+.igo-dot { width: .7rem; height: .7rem; border-radius: 50%; flex-shrink: 0; transition: background .2s; }
+.igo-label { flex: 1; min-width: 0; border: 1px solid transparent; background: transparent; border-radius: 6px; padding: .4rem .55rem; font-size: .92rem; color: var(--text-primary); }
+.igo-label:hover { border-color: var(--border); }
+.igo-label:focus { outline: none; border-color: var(--text-tertiary); background: var(--bg-surface); }
+.igo-count { font-size: .75rem; color: var(--text-tertiary); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.igo-remove { border: 0; background: none; color: var(--text-tertiary); padding: .3rem .4rem; border-radius: 6px; line-height: 1; font-size: .8rem; white-space: nowrap; }
+.igo-remove:hover, .igo-remove:focus-visible { color: var(--danger, #dc3545); background: var(--bg-surface); }
+.igo-row.is-removed .igo-label { text-decoration: line-through; color: var(--text-tertiary); }
+.igo-row.is-removed .igo-dot { background: var(--border) !important; }
+.igo-row.is-removed .igo-handle { visibility: hidden; }
+.igo-row.is-removed .igo-remove { color: var(--text-primary); font-weight: 500; }
+.igo-row .igo-removed-note { display: none; font-size: .75rem; color: var(--danger, #dc3545); white-space: nowrap; }
+.igo-row.is-removed .igo-removed-note { display: inline; }
+.igo-row.is-removed .igo-count { display: none; }
+
+.igo-add { display: flex; align-items: center; gap: .5rem; margin: .35rem .75rem 0; padding: .35rem .5rem; border: 1px dashed var(--border); border-radius: 8px; }
+.igo-add:focus-within { border-style: solid; border-color: var(--text-tertiary); }
+.igo-add .igo-dot { margin-left: 1.95rem; opacity: .55; }
+.igo-add input { flex: 1; border: 0; background: transparent; padding: .4rem .55rem; font-size: .92rem; color: var(--text-primary); }
+.igo-add input:focus { outline: none; }
+.igo-add-btn { font-size: .78rem; }
+.igo-add-help { font-size: .75rem; color: var(--text-tertiary); margin: .4rem 1.5rem 0 2.75rem; }
+.igo-feedback { font-size: .8rem; color: var(--danger, #dc3545); margin: .35rem 1.5rem 0 2.75rem; min-height: 1.1em; }
+
+.igo-untagged { display: flex; align-items: center; gap: .5rem; margin: .75rem 1.5rem 0; padding: .85rem 0 1.1rem; border-top: 1px solid var(--border-light); font-size: .8rem; color: var(--text-secondary); }
+.igo-untagged .igo-dot { margin-left: 1.45rem; }
+.igo-empty { padding: .9rem 1.25rem .2rem 2.75rem; font-size: .85rem; color: var(--text-secondary); }
+.igo-empty[hidden] { display: none; }
+
+.igo-actions { position: sticky; bottom: 0; z-index: 3; display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; margin-top: 1rem; padding: .85rem 0; background: linear-gradient(to top, var(--bg-page) 70%, transparent); }
+.igo-summary { font-size: .8rem; color: var(--text-secondary); margin-left: .5rem; }
+</style>
+{% endblock %}
+
 {% block content %}
-<div style="max-width: 1000px; margin: 0 auto;">
+<div class="ig-opt-palette" style="max-width: 760px; margin: 0 auto;">
 <nav aria-label="breadcrumb" class="mb-3">
     <ol class="breadcrumb" style="font-size: 13px;">
         <li class="breadcrumb-item"><a href="{% url 'tickets:instagram_content_insights' %}">Instagram Content</a></li>
@@ -20,92 +77,259 @@
     </div>
 </div>
 
-<div class="row">
-    <div class="col-md-8">
-        <form method="post">
-            {% csrf_token %}
-            {% if form.non_field_errors %}
-            <div class="alert alert-danger">{% for error in form.non_field_errors %}{{ error }}{% endfor %}</div>
-            {% endif %}
+<form method="post" id="igoForm" novalidate>
+    {% csrf_token %}
 
-            <div class="card mb-4">
-                <div class="card-body">
-                    {% crispy form %}
-                </div>
-            </div>
-
-            <div class="card mb-4">
-                <div class="card-header d-flex justify-content-between align-items-center">
-                    <h5 class="mb-0">Options</h5>
-                    <button type="button" class="btn btn-sm btn-outline-secondary" id="addOptionBtn">
-                        <i class="bi bi-plus-lg"></i> Add option
-                    </button>
-                </div>
-                <div class="card-body">
-                    {{ formset.management_form }}
-                    {% for error in formset.non_form_errors %}<div class="text-danger small mb-2">{{ error }}</div>{% endfor %}
-                    <div id="options-container">
-                        {% for option_form in formset %}
-                        <div class="option-row d-flex align-items-center gap-2 mb-2">
-                            {{ option_form.id }}
-                            {{ option_form.order.as_hidden }}
-                            <div class="flex-grow-1">{{ option_form.label }}</div>
-                            <div class="form-check mb-0" title="Remove">
-                                {{ option_form.DELETE }}
-                                <label class="form-check-label text-danger" for="{{ option_form.DELETE.id_for_label }}">
-                                    <i class="bi bi-trash"></i><span class="visually-hidden">Remove</span>
-                                </label>
-                            </div>
-                            {% for error in option_form.label.errors %}<div class="text-danger small">{{ error }}</div>{% endfor %}
-                        </div>
-                        {% endfor %}
-                    </div>
-                    <p class="text-muted small mb-0 mt-2">Options appear in this order. Check the trash icon to remove one; removing an option clears it from every post tagged with it.</p>
-                </div>
-            </div>
-
-            <div class="d-flex gap-2 mb-4">
-                <button type="submit" class="btn btn-primary">Save field</button>
-                <a href="{% url 'tickets:instagram_post_field_list' %}" class="btn btn-outline-secondary">Cancel</a>
-            </div>
-        </form>
+    <div class="igo-card">
+        <div class="igo-card-body igo-name">
+            <label for="{{ form.name.id_for_label }}">Field name</label>
+            <input type="text" name="{{ form.name.html_name }}" id="{{ form.name.id_for_label }}" value="{{ form.name.value|default_if_none:'' }}"
+                   class="form-control{% if form.name.errors %} is-invalid{% endif %}" maxlength="100" required
+                   placeholder="e.g. Content pillar" autocomplete="off"{% if not field %} autofocus{% endif %}>
+            {% for error in form.name.errors %}<div class="invalid-feedback">{{ error }}</div>{% endfor %}
+        </div>
     </div>
-</div>
+
+    <div class="igo-card">
+        <div class="igo-card-head">
+            <h2>Options</h2>
+            <span class="igo-hint">Drag to reorder. The order sets each option's colour in your charts.</span>
+        </div>
+
+        <ul class="igo-list" id="igoList">
+            {% for row in option_rows %}
+            <li class="igo-row" data-posts="{{ row.posts }}"{% if row.id %} data-existing="1"{% endif %}>
+                <button type="button" class="igo-handle" aria-label="Reorder {{ row.label }}. Use the up and down arrow keys." title="Drag to reorder"><i class="bi bi-grip-vertical"></i></button>
+                <span class="igo-dot" style="background: var({{ row.color_var }})" aria-hidden="true"></span>
+                <input type="hidden" name="option_id" value="{{ row.id }}">
+                <input type="text" name="option_label" class="igo-label" value="{{ row.label }}" maxlength="200" aria-label="Option name" autocomplete="off">
+                {% if row.posts %}<span class="igo-count">{{ row.posts }} post{{ row.posts|pluralize }}</span>{% endif %}
+                <span class="igo-removed-note">{% if row.posts %}Clears it from {{ row.posts }} post{{ row.posts|pluralize }}{% else %}Will be removed{% endif %}</span>
+                <button type="button" class="igo-remove js-remove" aria-label="Remove {{ row.label }}" title="Remove"><i class="bi bi-x-lg"></i></button>
+            </li>
+            {% endfor %}
+        </ul>
+        <p class="igo-empty" id="igoEmpty"{% if option_rows %} hidden{% endif %}>No options yet. Add the first one below.</p>
+
+        <div class="igo-add">
+            <span class="igo-dot" id="igoAddDot" style="background: var({{ next_color_var }})" aria-hidden="true"></span>
+            <label class="visually-hidden" for="igoNewOption">Add an option</label>
+            <input type="text" name="new_option" id="igoNewOption" placeholder="Add an option&hellip;" autocomplete="off" maxlength="2000"{% if field %} autofocus{% endif %}>
+            <button type="button" class="btn btn-sm btn-outline-secondary igo-add-btn" id="igoAddBtn"><i class="bi bi-plus-lg"></i> Add</button>
+        </div>
+        <p class="igo-add-help">Press Enter to add. Paste a list to add several at once.</p>
+        <p class="igo-feedback" id="igoFeedback" role="alert">{{ option_error }}</p>
+
+        <div class="igo-untagged">
+            <span class="igo-dot" style="background: var(--opt-none)" aria-hidden="true"></span>
+            <span>Posts without a value show as <strong>Untagged</strong>.</span>
+        </div>
+    </div>
+
+    <div class="igo-actions">
+        <button type="submit" class="btn btn-primary">Save field</button>
+        <a href="{% url 'tickets:instagram_post_field_list' %}" class="btn btn-outline-secondary">Cancel</a>
+        <span class="igo-summary" id="igoSummary" aria-live="polite"></span>
+    </div>
+</form>
+
+<template id="igoRowTemplate">
+    <li class="igo-row" data-posts="0">
+        <button type="button" class="igo-handle" aria-label="Reorder. Use the up and down arrow keys." title="Drag to reorder"><i class="bi bi-grip-vertical"></i></button>
+        <span class="igo-dot" aria-hidden="true"></span>
+        <input type="hidden" name="option_id" value="">
+        <input type="text" name="option_label" class="igo-label" maxlength="200" aria-label="Option name" autocomplete="off">
+        <span class="igo-removed-note">Will be removed</span>
+        <button type="button" class="igo-remove js-remove" aria-label="Remove" title="Remove"><i class="bi bi-x-lg"></i></button>
+    </li>
+</template>
 </div>
 {% endblock %}
 
 {% block extra_js %}
 <script>
-(function () {
-    var container = document.getElementById('options-container');
-    var addBtn = document.getElementById('addOptionBtn');
-    var totalForms = document.getElementById('id_{{ formset.prefix }}-TOTAL_FORMS');
-    if (!container || !addBtn || !totalForms) return;
+document.addEventListener('DOMContentLoaded', function () {
+    var SLOTS = {{ color_slots|length }};
+    var form = document.getElementById('igoForm');
+    var list = document.getElementById('igoList');
+    var empty = document.getElementById('igoEmpty');
+    var addInput = document.getElementById('igoNewOption');
+    var addBtn = document.getElementById('igoAddBtn');
+    var addDot = document.getElementById('igoAddDot');
+    var feedback = document.getElementById('igoFeedback');
+    var summary = document.getElementById('igoSummary');
+    var template = document.getElementById('igoRowTemplate');
 
-    addBtn.addEventListener('click', function () {
-        var rows = container.querySelectorAll('.option-row');
-        var newIndex = parseInt(totalForms.value, 10);
-        var newRow = rows[rows.length - 1].cloneNode(true);
-        newRow.querySelectorAll('.text-danger.small').forEach(function (el) { el.remove(); });
-        newRow.querySelectorAll('input, select, textarea').forEach(function (el) {
-            el.name = el.name.replace(/-\d+-/, '-' + newIndex + '-');
-            el.id = el.id.replace(/-\d+-/, '-' + newIndex + '-');
-            if (el.type === 'checkbox') {
-                el.checked = false;
-            } else if (el.name.endsWith('-order')) {
-                el.value = '0';
-            } else {
-                el.value = '';
-            }
+    // With JavaScript, the add box only feeds the list; without it, the server reads
+    // new_option directly.
+    addInput.removeAttribute('name');
+
+    function rows() { return Array.prototype.slice.call(list.querySelectorAll('.igo-row')); }
+    function activeRows() { return rows().filter(function (r) { return !r.classList.contains('is-removed'); }); }
+    function labelOf(row) { return row.querySelector('.igo-label').value.trim(); }
+
+    // Colours follow position among the options that will be saved, exactly like the
+    // charts, so the dots preview what each option will look like.
+    function refresh() {
+        var active = activeRows();
+        active.forEach(function (row, i) {
+            row.querySelector('.igo-dot').style.background = 'var(--opt-' + (i % SLOTS) + ')';
         });
-        newRow.querySelectorAll('label').forEach(function (el) {
-            if (el.htmlFor) el.htmlFor = el.htmlFor.replace(/-\d+-/, '-' + newIndex + '-');
+        addDot.style.background = 'var(--opt-' + (active.length % SLOTS) + ')';
+        empty.hidden = active.length > 0;
+        var cleared = rows().filter(function (r) { return r.classList.contains('is-removed'); })
+            .reduce(function (sum, r) { return sum + parseInt(r.dataset.posts || '0', 10); }, 0);
+        summary.textContent = cleared
+            ? 'Saving clears removed options from ' + cleared + ' post' + (cleared === 1 ? '' : 's') + '.'
+            : '';
+    }
+
+    function flash(row) {
+        row.classList.remove('is-flash');
+        void row.offsetWidth;
+        row.classList.add('is-flash');
+    }
+
+    function findByLabel(label, except) {
+        var key = label.toLowerCase();
+        return activeRows().find(function (r) { return r !== except && labelOf(r).toLowerCase() === key; });
+    }
+
+    function addOptions(labels) {
+        var added = 0;
+        var skipped = [];
+        labels.forEach(function (raw) {
+            var label = raw.replace(/\s+/g, ' ').trim();
+            if (!label) return;
+            var existing = findByLabel(label);
+            if (existing) { skipped.push(label); flash(existing); return; }
+            var row = template.content.firstElementChild.cloneNode(true);
+            row.querySelector('.igo-label').value = label;
+            row.querySelector('.js-remove').setAttribute('aria-label', 'Remove ' + label);
+            list.appendChild(row);
+            added++;
         });
-        container.appendChild(newRow);
-        totalForms.value = newIndex + 1;
-        var input = newRow.querySelector('input[type=text]');
-        if (input) input.focus();
+        feedback.textContent = skipped.length
+            ? '"' + skipped.join('", "') + '" ' + (skipped.length === 1 ? 'is' : 'are') + ' already listed.'
+            : '';
+        refresh();
+        return added;
+    }
+
+    function addFromInput() {
+        if (addOptions([addInput.value])) addInput.value = '';
+        addInput.focus();
+    }
+
+    addBtn.addEventListener('click', addFromInput);
+    addInput.addEventListener('keydown', function (event) {
+        if (event.key === 'Enter') { event.preventDefault(); addFromInput(); }
     });
-})();
+    addInput.addEventListener('paste', function (event) {
+        var text = (event.clipboardData || window.clipboardData).getData('text');
+        if (!/[\r\n]/.test(text)) return;
+        event.preventDefault();
+        addOptions(text.split(/\r?\n|\r/));
+        addInput.value = '';
+    });
+
+    list.addEventListener('keydown', function (event) {
+        var row = event.target.closest('.igo-row');
+        if (!row) return;
+        // Enter in an option name jumps to the add box instead of submitting.
+        if (event.key === 'Enter' && event.target.classList.contains('igo-label')) {
+            event.preventDefault();
+            addInput.focus();
+        }
+        // Keyboard reordering from the handle.
+        if (event.target.closest('.igo-handle') && (event.key === 'ArrowUp' || event.key === 'ArrowDown')) {
+            event.preventDefault();
+            var sibling = event.key === 'ArrowUp' ? row.previousElementSibling : row.nextElementSibling;
+            if (!sibling) return;
+            if (event.key === 'ArrowUp') list.insertBefore(row, sibling); else list.insertBefore(sibling, row);
+            row.querySelector('.igo-handle').focus();
+            refresh();
+        }
+    });
+
+    list.addEventListener('input', function (event) {
+        if (!event.target.classList.contains('igo-label')) return;
+        var row = event.target.closest('.igo-row');
+        var dupe = labelOf(row) && findByLabel(labelOf(row), row);
+        event.target.setCustomValidity(dupe ? 'Already listed' : '');
+        feedback.textContent = dupe ? '"' + labelOf(row) + '" is already listed.' : '';
+    });
+
+    // Remove: a new option just disappears; a saved one is marked (with undo) and only
+    // deleted on Save, since that clears it from every tagged post.
+    list.addEventListener('click', function (event) {
+        var btn = event.target.closest('.js-remove');
+        if (!btn) return;
+        var row = btn.closest('.igo-row');
+        if (!row.dataset.existing) {
+            row.remove();
+            refresh();
+            addInput.focus();
+            return;
+        }
+        var removing = !row.classList.contains('is-removed');
+        row.classList.toggle('is-removed', removing);
+        row.querySelectorAll('input').forEach(function (input) { input.disabled = removing; });
+        btn.innerHTML = removing ? 'Undo' : '<i class="bi bi-x-lg"></i>';
+        btn.setAttribute('aria-label', (removing ? 'Keep ' : 'Remove ') + labelOf(row));
+        btn.title = removing ? 'Keep this option' : 'Remove';
+        refresh();
+    });
+
+    if (window.Sortable) {
+        Sortable.create(list, {
+            handle: '.igo-handle',
+            animation: 150,
+            filter: '.is-removed',
+            onSort: refresh
+        });
+    }
+
+    form.addEventListener('submit', function (event) {
+        // Anything still typed in the add box counts as an option.
+        if (addInput.value.trim()) addOptions([addInput.value]);
+        addInput.value = '';
+        if (findDuplicate()) {
+            event.preventDefault();
+            return;
+        }
+        var unnamed = activeRows().find(function (r) { return r.dataset.existing && !labelOf(r); });
+        if (unnamed) {
+            event.preventDefault();
+            feedback.textContent = 'Name this option, or remove it with the \u00d7 button.';
+            unnamed.querySelector('.igo-label').focus();
+            return;
+        }
+        if (!activeRows().some(function (r) { return labelOf(r); })) {
+            event.preventDefault();
+            feedback.textContent = 'Add at least one option.';
+            addInput.focus();
+        }
+    });
+
+    function findDuplicate() {
+        var seen = {};
+        var dupe = activeRows().find(function (r) {
+            var key = labelOf(r).toLowerCase();
+            if (!key) return false;
+            if (seen[key]) return true;
+            seen[key] = true;
+            return false;
+        });
+        if (dupe) {
+            feedback.textContent = '"' + labelOf(dupe) + '" is listed twice. Each option needs a different name.';
+            flash(dupe);
+            dupe.querySelector('.igo-label').focus();
+        }
+        return dupe;
+    }
+
+    refresh();
+});
 </script>
 {% endblock %}

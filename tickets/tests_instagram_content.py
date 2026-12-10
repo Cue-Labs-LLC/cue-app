@@ -1515,55 +1515,103 @@ class PostFieldSetTests(_PostFieldViewBase):
 
 
 class PostFieldManageTests(_PostFieldViewBase):
-    def _formset_data(self, labels, prefix='options', existing=()):
-        data = {
-            f'{prefix}-TOTAL_FORMS': str(len(labels)),
-            f'{prefix}-INITIAL_FORMS': str(len(existing)),
-            f'{prefix}-MIN_NUM_FORMS': '0',
-            f'{prefix}-MAX_NUM_FORMS': '1000',
+    @staticmethod
+    def _rows(*rows, new_option=''):
+        """POST data for the options editor: rows of (existing option or None, label)."""
+        return {
+            'option_id': [str(option.pk) if option else '' for option, _label in rows],
+            'option_label': [label for _option, label in rows],
+            'new_option': new_option,
         }
-        for i, label in enumerate(labels):
-            data[f'{prefix}-{i}-label'] = label
-            data[f'{prefix}-{i}-order'] = '0'
-            if i < len(existing):
-                data[f'{prefix}-{i}-id'] = str(existing[i].pk)
-        return data
+
+    def _labels(self, field):
+        return [(o.label, o.order) for o in field.options.all()]
 
     def test_creator_can_create_field_with_ordered_options(self):
         from .models import CustomField
         self._login('igcreator@example.com')
         response = self.client.post(
             reverse('tickets:instagram_post_field_create'),
-            {'name': 'Campaign', **self._formset_data(['Spring', 'Summer'])},
+            {'name': 'Campaign', **self._rows((None, 'Spring'), (None, 'Summer'))},
         )
         self.assertRedirects(response, reverse('tickets:instagram_post_field_list'), fetch_redirect_response=False)
         field = CustomField.objects.get(name='Campaign')
         self.assertEqual(field.applies_to, CustomField.APPLIES_TO_INSTAGRAM_POST)
         self.assertEqual(field.organization, self.org)
-        self.assertEqual([(o.label, o.order) for o in field.options.all()], [('Spring', 0), ('Summer', 1)])
+        self.assertEqual(self._labels(field), [('Spring', 0), ('Summer', 1)])
+
+    def test_add_box_accepts_several_lines_without_javascript(self):
+        from .models import CustomField
+        self._login()
+        self.client.post(
+            reverse('tickets:instagram_post_field_create'),
+            {'name': 'Campaign', **self._rows(new_option='Spring\n  Summer  \n\nFall')},
+        )
+        field = CustomField.objects.get(name='Campaign')
+        self.assertEqual(self._labels(field), [('Spring', 0), ('Summer', 1), ('Fall', 2)])
 
     def test_field_needs_an_option(self):
         from .models import CustomField
         self._login()
         response = self.client.post(
             reverse('tickets:instagram_post_field_create'),
-            {'name': 'Empty', **self._formset_data([''])},
+            {'name': 'Empty', **self._rows((None, '  '))},
         )
         self.assertEqual(response.status_code, 200)
+        self.assertContains(response, 'Add at least one option.')
         self.assertFalse(CustomField.objects.filter(name='Empty').exists())
 
-    def test_edit_renames_and_removes_option(self):
+    def test_duplicate_options_are_rejected_and_input_kept(self):
+        from .models import CustomField
         self._login()
-        data = {'name': 'Pillar', **self._formset_data(['Lineup', 'BTS', 'Recap'], existing=[self.lineup, self.bts, self.recap])}
-        data['options-1-DELETE'] = 'on'
+        response = self.client.post(
+            reverse('tickets:instagram_post_field_create'),
+            {'name': 'Dupes', **self._rows((None, 'Recap'), (None, 'recap'))},
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, 'is listed twice')
+        self.assertContains(response, 'value="Recap"')
+        self.assertFalse(CustomField.objects.filter(name='Dupes').exists())
+
+    def test_edit_renames_reorders_adds_and_removes(self):
+        from .models import InstagramPostCustomFieldValue
         _tag(self.org, 'reel1', self.field, self.bts)
-        response = self.client.post(reverse('tickets:instagram_post_field_edit', args=[self.field.pk]), data)
+        _tag(self.org, 'photo1', self.field, self.recap)
+        self._login()
+        response = self.client.post(
+            reverse('tickets:instagram_post_field_edit', args=[self.field.pk]),
+            {'name': 'Pillar', **self._rows((self.recap, 'Recaps'), (None, 'Promo'), (self.lineup, 'Lineup'))},
+        )
         self.assertEqual(response.status_code, 302)
         self.field.refresh_from_db()
         self.assertEqual(self.field.name, 'Pillar')
-        self.assertEqual([(o.label, o.order) for o in self.field.options.all()], [('Lineup', 0), ('Recap', 1)])
-        from .models import InstagramPostCustomFieldValue
-        self.assertFalse(InstagramPostCustomFieldValue.objects.exists())
+        self.assertEqual(self._labels(self.field), [('Recaps', 0), ('Promo', 1), ('Lineup', 2)])
+        # Renaming keeps the option (and its tags); removing BTS clears its tags.
+        self.assertEqual(
+            dict(InstagramPostCustomFieldValue.objects.values_list('ig_media_id', 'custom_field_option__label')),
+            {'photo1': 'Recaps'},
+        )
+
+    def test_other_fields_option_ids_are_treated_as_new(self):
+        other_field, (other_option, *_rest) = _make_post_field(self.org, name='Campaign')
+        self._login()
+        self.client.post(
+            reverse('tickets:instagram_post_field_edit', args=[self.field.pk]),
+            {'name': 'Content pillar', **self._rows((self.lineup, 'Lineup'), (other_option, 'Hijack'))},
+        )
+        other_option.refresh_from_db()
+        self.assertEqual(other_option.custom_field, other_field)
+        self.assertEqual(other_option.label, 'Lineup')
+        self.assertEqual(self._labels(self.field), [('Lineup', 0), ('Hijack', 1)])
+
+    def test_edit_page_shows_usage_and_colours(self):
+        _tag(self.org, 'reel1', self.field, self.bts)
+        self._login()
+        response = self.client.get(reverse('tickets:instagram_post_field_edit', args=[self.field.pk]))
+        self.assertContains(response, '1 post</span>')
+        self.assertContains(response, 'Clears it from 1 post')
+        self.assertContains(response, 'var(--opt-1)')
+        self.assertContains(response, 'var(--opt-3)')  # next option's colour in the add box
 
     def test_list_and_delete(self):
         from .models import CustomField, InstagramPostCustomFieldValue

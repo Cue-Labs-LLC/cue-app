@@ -1,0 +1,13 @@
+{% comment %}Custom-field option colours for Instagram post fields, shared by the Instagram
+Content page and the field editor/list. The validated categorical order extended to 8
+slots (assigned by option position, never cycled by rank), plus a neutral for
+"Untagged". Include inside a <style> block; applies to any element with
+class="ig-opt-palette" (and its descendants).{% endcomment %}
+.ig-opt-palette {
+    --opt-0: #2a78d6; --opt-1: #eb6834; --opt-2: #1baf7a; --opt-3: #f2a600;
+    --opt-4: #ee7fac; --opt-5: #008a17; --opt-6: #6a4ce2; --opt-7: #ec4647; --opt-none: #b9b6b1;
+}
+[data-theme="dark"] .ig-opt-palette {
+    --opt-0: #3987e5; --opt-1: #d95926; --opt-2: #199e70; --opt-3: #d28e05;
+    --opt-4: #e24d8b; --opt-5: #0aac23; --opt-6: #9887ef; --opt-7: #eb6263; --opt-none: #5f5c58;
+}
