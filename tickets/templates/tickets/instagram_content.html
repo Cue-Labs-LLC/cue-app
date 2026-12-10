@@ -10,18 +10,9 @@
    against the light and dark surfaces. Text never wears these; a dot carries identity. */
 .ig-root { --fmt-reel: #2a78d6; --fmt-photo: #eb6834; --fmt-carousel: #1baf7a; }
 [data-theme="dark"] .ig-root { --fmt-reel: #3987e5; --fmt-photo: #d95926; --fmt-carousel: #199e70; }
-/* Custom-field options: the same validated categorical order extended to 8 slots (fixed
-   order by option position, never cycled by rank), plus a neutral for "Untagged".
-   Light slots 3-5 sit under 3:1 on white, so every series also has a text legend and
-   a table view (breakdown tiles + weekly table). */
-.ig-root {
-    --opt-0: #2a78d6; --opt-1: #eb6834; --opt-2: #1baf7a; --opt-3: #f2a600;
-    --opt-4: #ee7fac; --opt-5: #008a17; --opt-6: #6a4ce2; --opt-7: #ec4647; --opt-none: #b9b6b1;
-}
-[data-theme="dark"] .ig-root {
-    --opt-0: #3987e5; --opt-1: #d95926; --opt-2: #199e70; --opt-3: #d28e05;
-    --opt-4: #e24d8b; --opt-5: #0aac23; --opt-6: #9887ef; --opt-7: #eb6263; --opt-none: #5f5c58;
-}
+/* Custom-field option colours (--opt-*). Light slots 3-5 sit under 3:1 on white, so
+   every series also has a text legend and a table view (breakdown tiles + weekly table). */
+{% include 'tickets/_ig_option_palette_css.html' %}
 
 .ig-dot { display: inline-block; width: .55rem; height: .55rem; border-radius: 50%; margin-right: .4rem; vertical-align: .05em; flex-shrink: 0; }
 .ig-dot--reel { background: var(--fmt-reel); }
@@ -171,7 +162,7 @@
 {% endblock %}
 
 {% block content %}
-<div class="ig-root" style="max-width: 1200px; margin: 0 auto;">
+<div class="ig-root ig-opt-palette" style="max-width: 1200px; margin: 0 auto;">
 <div class="page-header ig-header">
     {% if connected and data %}
     <div class="ig-account">
@@ -621,7 +612,7 @@ dimension.{% endcomment %}
 {% endif %}
 {% endif %}
 </div>
-<div class="offcanvas offcanvas-end ig-panel ig-root" tabindex="-1" id="igPostPanel" aria-labelledby="igPostPanelLabel"
+<div class="offcanvas offcanvas-end ig-panel ig-root ig-opt-palette" tabindex="-1" id="igPostPanel" aria-labelledby="igPostPanelLabel"
      data-window="{{ active_window }}" data-next="{{ current_url }}">
     <div class="offcanvas-header">
         <h5 class="offcanvas-title" id="igPostPanelLabel">Post details</h5>

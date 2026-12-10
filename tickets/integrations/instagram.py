@@ -35,7 +35,7 @@ from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_http_methods
 
 from ..feature_flags import instagram_dm_agent_enabled
-from ..forms import CustomFieldOptionFormSet, InstagramPostFieldForm, OrgFAQForm
+from ..forms import InstagramPostFieldForm, OrgFAQForm
 from ..models import (
     CustomField,
     CustomFieldOption,
@@ -942,52 +942,111 @@ def instagram_post_field_list(request):
 def instagram_post_field_form(request, field_id=None):
     """Create (no ``field_id``) or edit an Instagram-post custom field and its options.
 
-    Options are ordered as they appear on the form; removing an option clears it from
-    every post tagged with it.
+    The options editor posts its rows in display order as parallel ``option_id`` /
+    ``option_label`` lists (blank id = new option), plus an optional ``new_option`` (the
+    "add" box, which may hold several lines, so it works without JavaScript too). Order
+    on the page is the saved order, which also sets each option's chart colour. Existing
+    options missing from the post are deleted, clearing them from every tagged post.
     """
+    from ..services.instagram.content_insights import (
+        OPTION_COLOR_SLOTS, InstagramContentInsightsCalculator,
+    )
+
     org = get_organization(request)
     field = (get_object_or_404(_org_post_fields(org), pk=field_id)
              if field_id is not None else None)
+    existing = {o.pk: o for o in field.options.all()} if field else {}
+    usage = dict(
+        InstagramPostCustomFieldValue.objects
+        .filter(organization=org, custom_field=field)
+        .values_list('custom_field_option')
+        .annotate(n=Count('id'))
+    ) if field else {}
+
+    option_error = ''
     if request.method == 'POST':
         form = InstagramPostFieldForm(request.POST, instance=field)
-        formset = CustomFieldOptionFormSet(request.POST, instance=field or CustomField())
-        if form.is_valid() and formset.is_valid():
-            kept = [
-                f for f in formset.forms
-                if f.cleaned_data and not f.cleaned_data.get('DELETE')
-                and (f.cleaned_data.get('label') or '').strip()
-            ]
-            if not kept:
-                form.add_error(None, 'Add at least one option.')
-            else:
-                with transaction.atomic():
-                    obj = form.save(commit=False)
-                    if field is None:
-                        obj.organization = org
-                        obj.field_type = 'dropdown'
-                        obj.applies_to = CustomField.APPLIES_TO_INSTAGRAM_POST
-                        obj.order = _org_post_fields(org).count()
-                    obj.save()
-                    formset.instance = obj
-                    formset.save()
-                    # Options keep the order they appear in on the form (unchanged
-                    # rows aren't re-saved by the formset, so update them directly).
-                    for position, option_form in enumerate(kept):
-                        if option_form.instance.pk and option_form.instance.order != position:
-                            CustomFieldOption.objects.filter(pk=option_form.instance.pk).update(order=position)
-                messages.success(
-                    request,
-                    f'Field "{obj.name}" {"updated" if field is not None else "created"}.',
-                )
-                return redirect('tickets:instagram_post_field_list')
+        rows, option_error = _parse_option_rows(request.POST, existing)
+        if form.is_valid() and not option_error:
+            with transaction.atomic():
+                obj = form.save(commit=False)
+                if field is None:
+                    obj.organization = org
+                    obj.field_type = 'dropdown'
+                    obj.applies_to = CustomField.APPLIES_TO_INSTAGRAM_POST
+                    obj.order = _org_post_fields(org).count()
+                obj.save()
+                kept = set()
+                for position, (option_pk, label) in enumerate(rows):
+                    option = existing.get(option_pk)
+                    if option is None:
+                        CustomFieldOption.objects.create(custom_field=obj, label=label, order=position)
+                    else:
+                        kept.add(option.pk)
+                        if option.label != label or option.order != position:
+                            option.label, option.order = label, position
+                            option.save(update_fields=['label', 'order'])
+                removed = [pk for pk in existing if pk not in kept]
+                if removed:
+                    CustomFieldOption.objects.filter(pk__in=removed).delete()
+            messages.success(
+                request,
+                f'Field "{obj.name}" {"updated" if field is not None else "created"}.',
+            )
+            return redirect('tickets:instagram_post_field_list')
+        # Re-render what was submitted so nothing typed is lost.
+        option_rows = [
+            {'id': pk or '', 'label': label, 'posts': usage.get(pk, 0)} for pk, label in rows
+        ]
     else:
         form = InstagramPostFieldForm(instance=field)
-        formset = CustomFieldOptionFormSet(instance=field or CustomField())
+        option_rows = [
+            {'id': o.pk, 'label': o.label, 'posts': usage.get(o.pk, 0)} for o in existing.values()
+        ]
+    for i, row in enumerate(option_rows):
+        row['color_var'] = InstagramContentInsightsCalculator.option_color_var(i)
     return render(request, 'tickets/instagram_post_field_form.html', {
         'form': form,
-        'formset': formset,
         'field': field,
+        'option_rows': option_rows,
+        'option_error': option_error,
+        'color_slots': range(OPTION_COLOR_SLOTS),
+        'next_color_var': InstagramContentInsightsCalculator.option_color_var(len(option_rows)),
     })
+
+
+MAX_OPTION_LABEL = CustomFieldOption._meta.get_field('label').max_length
+
+
+def _parse_option_rows(data, existing):
+    """``([(existing option pk or None, label)], error)`` from the options editor post.
+
+    Blank labels are dropped; ids that aren't this field's options are treated as new;
+    labels must be unique (case-insensitive) and at least one option is required.
+    """
+    ids = data.getlist('option_id')
+    labels = data.getlist('option_label')
+    rows = []
+    for raw_id, label in zip(ids, labels):
+        label = ' '.join(label.split())
+        if not label:
+            continue
+        option_pk = int(raw_id) if raw_id.isdigit() and int(raw_id) in existing else None
+        rows.append((option_pk, label))
+    for line in data.get('new_option', '').splitlines():
+        label = ' '.join(line.split())
+        if label:
+            rows.append((None, label))
+    if not rows:
+        return rows, 'Add at least one option.'
+    seen = set()
+    for _pk, label in rows:
+        if len(label) > MAX_OPTION_LABEL:
+            return rows, f'Keep option names under {MAX_OPTION_LABEL} characters.'
+        if label.lower() in seen:
+            return rows, f'"{label}" is listed twice. Each option needs a different name.'
+        seen.add(label.lower())
+    return rows, ''
 
 
 @login_required
