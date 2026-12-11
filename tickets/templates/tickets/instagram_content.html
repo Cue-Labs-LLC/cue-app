@@ -464,12 +464,12 @@ dimension.{% endcomment %}
                 <thead>
                     <tr>
                         <th>{{ breakdown_unit|capfirst }}</th>
-                        <th class="num">Posts</th>
-                        <th class="num">Total reach</th>
-                        <th class="num">Avg reach per post</th>
-                        <th class="num" title="Likes, comments, shares, and saves divided by reach">Eng. rate</th>
-                        <th class="num">Shares</th>
-                        <th class="num">Saves</th>
+                        <th class="num" data-bs-toggle="tooltip" data-bs-title="Number of posts published in this period">Posts</th>
+                        <th class="num" data-bs-toggle="tooltip" data-bs-title="Unique accounts that saw at least one of your posts">Total reach</th>
+                        <th class="num" data-bs-toggle="tooltip" data-bs-title="Total reach divided by the number of posts">Avg reach per post</th>
+                        <th class="num" data-bs-toggle="tooltip" data-bs-title="Likes, comments, shares, and saves divided by reach">Eng. rate</th>
+                        <th class="num" data-bs-toggle="tooltip" data-bs-title="Times your posts were shared by others">Shares</th>
+                        <th class="num" data-bs-toggle="tooltip" data-bs-title="Times your posts were saved to a collection">Saves</th>
                     </tr>
                 </thead>
                 <tbody>
@@ -540,14 +540,14 @@ dimension.{% endcomment %}
                         {% if post_fields %}<th class="ig-check"><input type="checkbox" class="form-check-input js-select-all" aria-label="Select all posts on this page"></th>{% endif %}
                         <th class="num" style="width:2.5rem">#</th>
                         <th class="{% if active_sort == 'published' %}sorted{% endif %}">Post</th>
-                        <th class="num{% if active_sort == 'reach' %} sorted{% endif %}">Reach</th>
-                        <th class="num" title="Reach compared with your median post in this period">vs median</th>
-                        <th class="num{% if active_sort == 'views' %} sorted{% endif %}">Views</th>
-                        <th class="num{% if active_sort == 'engagement_rate' %} sorted{% endif %}" title="Likes, comments, shares, and saves divided by reach">Eng. rate</th>
-                        <th class="num{% if active_sort == 'comments' %} sorted{% endif %}">Comments</th>
-                        <th class="num{% if active_sort == 'shares' %} sorted{% endif %}">Shares</th>
-                        <th class="num{% if active_sort == 'saves' %} sorted{% endif %}">Saves</th>
-                        {% if show_hook_rate %}<th class="num{% if active_sort == 'hook_rate' %} sorted{% endif %}" title="Reels only: share of views that kept watching past the first 3 seconds">Hook rate</th>{% endif %}
+                        <th class="num{% if active_sort == 'reach' %} sorted{% endif %}" data-bs-toggle="tooltip" data-bs-title="Unique accounts that saw this post">Reach</th>
+                        <th class="num" data-bs-toggle="tooltip" data-bs-title="Reach compared with your median post in this period">vs median</th>
+                        <th class="num{% if active_sort == 'views' %} sorted{% endif %}" data-bs-toggle="tooltip" data-bs-title="Total times this post was played or viewed, counting repeat views">Views</th>
+                        <th class="num{% if active_sort == 'engagement_rate' %} sorted{% endif %}" data-bs-toggle="tooltip" data-bs-title="Likes, comments, shares, and saves divided by reach">Eng. rate</th>
+                        <th class="num{% if active_sort == 'comments' %} sorted{% endif %}" data-bs-toggle="tooltip" data-bs-title="Number of comments on this post">Comments</th>
+                        <th class="num{% if active_sort == 'shares' %} sorted{% endif %}" data-bs-toggle="tooltip" data-bs-title="Times this post was shared by others">Shares</th>
+                        <th class="num{% if active_sort == 'saves' %} sorted{% endif %}" data-bs-toggle="tooltip" data-bs-title="Times this post was saved to a collection">Saves</th>
+                        {% if show_hook_rate %}<th class="num{% if active_sort == 'hook_rate' %} sorted{% endif %}" data-bs-toggle="tooltip" data-bs-title="Reels only: share of views that kept watching past the first 3 seconds">Hook rate</th>{% endif %}
                     </tr>
                 </thead>
                 <tbody>
@@ -1068,6 +1068,11 @@ document.addEventListener('DOMContentLoaded', function () {
             build(key);
         });
     });
+});
+</script>
+<script>
+document.querySelectorAll('[data-bs-toggle="tooltip"]').forEach(function(el) {
+    new bootstrap.Tooltip(el);
 });
 </script>
 {% endblock %}
