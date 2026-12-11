@@ -14488,6 +14488,67 @@ def member_role_update(request, membership_id):
 
 
 @login_required
+@require_org
+@require_admin
+@require_http_methods(["POST"])
+def member_remove(request, membership_id):
+    """Remove a member from the active organization.
+
+    Owners can remove anyone but themselves; Admins can only remove members
+    below Admin. Deletes the membership row (which cuts off the user's web
+    session via get_organization()'s per-request membership check), drops
+    their push tokens for this org, and repoints the legacy
+    profile.organization — the mobile API reads it — to another org they
+    still belong to, or clears it.
+    """
+    from .models import DeviceToken
+
+    org = get_organization(request)
+    membership = get_object_or_404(
+        OrganizationMembership.objects.select_related('user').filter(organization=org),
+        id=membership_id,
+    )
+    member = membership.user
+    if member == request.user:
+        messages.error(request, 'You cannot remove yourself from the organization.')
+        return redirect('tickets:member_list')
+
+    actor_is_owner = (
+        request.user.is_superuser
+        or _user_org_role(request, org) == UserProfile.OrgRole.OWNER
+    )
+    if not actor_is_owner and membership.org_role in (
+        UserProfile.OrgRole.OWNER, UserProfile.OrgRole.ADMIN,
+    ):
+        messages.error(request, 'Only an Owner can remove an Owner or Admin.')
+        return redirect('tickets:member_list')
+
+    with transaction.atomic():
+        membership.delete()
+        DeviceToken.objects.filter(organizer=member, organization=org).delete()
+        profile = UserProfile.objects.filter(user=member, organization=org).first()
+        if profile is not None:
+            next_membership = (
+                OrganizationMembership.objects
+                .filter(user=member)
+                .select_related('organization')
+                .order_by('created_at')
+                .first()
+            )
+            if next_membership is not None:
+                profile.organization = next_membership.organization
+                profile.org_role = next_membership.org_role
+            else:
+                profile.organization = None
+                profile.org_role = None
+            profile.save(update_fields=['organization', 'org_role'])
+
+    display_name = member.get_full_name() or member.email or member.get_username()
+    messages.success(request, f'{display_name} has been removed from {org.name}.')
+    return redirect('tickets:member_list')
+
+
+@login_required
 @require_http_methods(["POST"])
 def org_switch(request):
     """Switch the active organization for the current user."""

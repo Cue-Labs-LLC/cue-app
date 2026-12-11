@@ -71,6 +71,7 @@ urlpatterns = [
     path('members/invite/', views.member_invite, name='member_invite'),
     path('members/revoke/<uuid:token>/', views.invite_revoke, name='invite_revoke'),
     path('members/<uuid:membership_id>/role/', views.member_role_update, name='member_role_update'),
+    path('members/<uuid:membership_id>/remove/', views.member_remove, name='member_remove'),
     path('invite/<uuid:token>/', views.invite_accept, name='invite_accept'),
 
     # Public attendee paths (no auth required)
